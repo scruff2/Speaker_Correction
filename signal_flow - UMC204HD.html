@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speaker measurement setup: signal flow</title>
+<style>
+  :root {
+    --bg: #f6f6f3; --panel: #ffffff; --text: #1f2328; --muted: #5c6570;
+    --border: #cfd3d8; --block: #ffffff; --block2: #eef1f4; --cont: #f0f1f3;
+    --c-digital: #2563eb; --c-line: #15803d; --c-spk: #c2410c; --c-air: #7e22ce; --c-mic: #0f766e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a; --panel: #1d2025; --text: #e6e8eb; --muted: #9aa3ad;
+      --border: #3a4048; --block: #23272d; --block2: #2d323a; --cont: #1a1d21;
+      --c-digital: #60a5fa; --c-line: #4ade80; --c-spk: #fb923c; --c-air: #c084fc; --c-mic: #2dd4bf;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 40px; background: var(--bg); color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+  p.lead { margin: 0 0 16px; color: var(--muted); }
+  .side { display: grid; gap: 16px; margin-top: 16px; }
+  @media (min-width: 1000px) {
+    body { padding: 12px 16px; }
+    main { max-width: 1700px; }
+    h1 { font-size: 19px; margin-bottom: 2px; }
+    p.lead { margin-bottom: 10px; font-size: 14px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 16px; align-items: start; }
+    .diagram svg { max-height: calc(100vh - 170px); min-height: 260px; }
+    .legend { margin: 8px 4px 0; }
+    .side { margin-top: 0; gap: 12px; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+    .side .card { padding: 14px; }
+  }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .diagram { padding: 8px; }
+  svg { display: block; width: 100%; height: auto; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 4px 16px; font-size: 13px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .legend svg { width: 40px; height: 10px; flex: none; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  button {
+    font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--block2); color: var(--text);
+  }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--text); color: var(--panel); border-color: var(--text); }
+  button:focus-visible, .el:focus-visible, .cont:focus-visible { outline: 2px solid var(--c-digital); outline-offset: 2px; }
+  .count { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  #stepTitle { font-weight: 600; margin: 0 0 4px; }
+  #stepText { margin: 0; }
+  dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; }
+  dt { color: var(--muted); font-size: 13px; padding-top: 1px; }
+  dd { margin: 0; }
+  #detailName { font-weight: 600; margin: 0 0 8px; }
+
+  .t  { fill: var(--text); font-size: 14px; font-weight: 600; }
+  .s  { fill: var(--muted); font-size: 12px; }
+  .lbl { font-size: 12px; font-weight: 600; }
+  .block rect { fill: var(--block); stroke: var(--border); stroke-width: 1; }
+  .block.inner rect { fill: var(--block2); }
+  .cont rect { fill: var(--cont); stroke: var(--border); stroke-width: 1; }
+  .cont { cursor: pointer; }
+  .el { cursor: pointer; transition: opacity .25s; }
+  .el.sel rect, .cont.sel rect { stroke: var(--text); stroke-width: 2; }
+  .el.sel .base { stroke-opacity: .7; }
+  .base { fill: none; stroke-width: 3; stroke-opacity: .28; }
+  .flow { fill: none; stroke-width: 3; stroke-linecap: round; }
+  .hit  { fill: none; stroke: transparent; stroke-width: 22; }
+  .neutral { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+  .mk { fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+  .t-digital .base, .t-digital .flow, .mk-digital { stroke: var(--c-digital); }
+  .t-line .base, .t-line .flow, .mk-line { stroke: var(--c-line); }
+  .t-spk .base, .t-spk .flow, .mk-spk { stroke: var(--c-spk); }
+  .t-air .base, .t-air .flow, .mk-air { stroke: var(--c-air); }
+  .t-mic .base, .t-mic .flow, .mk-mic { stroke: var(--c-mic); }
+  .mk-n { stroke: var(--muted); }
+  .t-digital .lbl { fill: var(--c-digital); } .t-line .lbl { fill: var(--c-line); }
+  .t-spk .lbl { fill: var(--c-spk); } .t-air .lbl { fill: var(--c-air); } .t-mic .lbl { fill: var(--c-mic); }
+
+  .t-digital .flow { stroke-dasharray: 2 8;  --len: 10; }
+  .t-line .flow    { stroke-dasharray: 10 6; --len: 16; }
+  .t-spk .flow     { stroke-dasharray: 16 6; --len: 22; stroke-width: 4.5; }
+  .t-spk .base     { stroke-width: 4.5; }
+  .t-air .flow     { stroke-dasharray: 6 6;  --len: 12; }
+  .t-mic .flow     { stroke-dasharray: 6 6;  --len: 12; stroke-width: 2; }
+  .t-mic .base     { stroke-width: 2; }
+
+  @keyframes run { to { stroke-dashoffset: calc(-1 * var(--len)); } }
+  @media (prefers-reduced-motion: no-preference) {
+    .flow { animation: run .7s linear infinite; }
+    svg.tracing .el:not(.on) .flow { animation-play-state: paused; }
+  }
+  svg.tracing .el { opacity: .35; }
+  svg.tracing .el.on { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Speaker measurement setup: signal flow</h1>
+  <p class="lead">How the test signal travels from the PC, through the amplifier and a Magnepan panel, and back to the PC as a recording. Select any block or connection for details, or step through the path in order.</p>
+
+  <div class="layout">
+  <div class="main-col">
+  <div class="card diagram">
+    <svg id="dia" viewBox="0 0 960 600" role="img" aria-labelledby="diaTitle diaDesc">
+      <title id="diaTitle">Signal flow between the PC, audio interface, receiver, speakers and microphone</title>
+      <desc id="diaDesc">The PC sends digital samples over USB to the Behringer UMC204HD audio interface. Outputs 1 and 2 feed the left and right inputs of the receiver, which drives the two speaker panels. The microphone picks up the sound of the panel under test and returns it to input 1. Output 3 is looped to input 2 as a reference. Both inputs return to the PC over USB.</desc>
+      <defs>
+        <marker id="m-digital" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path class="mk mk-digital" d="M2 1L8 5L2 9"/></marker>
+        <marker id="m-line" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path class="mk mk-line" d="M2 1L8 5L2 9"/></marker>
+        <marker id="m-spk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path class="mk mk-spk" d="M2 1L8 5L2 9"/></marker>
+        <marker id="m-air" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path class="mk mk-air" d="M2 1L8 5L2 9"/></marker>
+        <marker id="m-mic" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path class="mk mk-mic" d="M2 1L8 5L2 9"/></marker>
+        <marker id="m-n" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path class="mk mk-n" d="M2 1L8 5L2 9"/></marker>
+      </defs>
+
+      <g class="cont" data-id="b-iface" tabindex="0" role="button" aria-label="Audio interface">
+        <rect x="380" y="30" width="550" height="170" rx="12"/>
+        <text class="t" x="655" y="56" text-anchor="middle">Behringer UMC204HD audio interface</text>
+      </g>
+
+      <line class="neutral" x1="445" y1="176" x2="445" y2="134" marker-end="url(#m-n)"/>
+      <line class="neutral" x1="550" y1="176" x2="550" y2="134" marker-end="url(#m-n)"/>
+      <line class="neutral" x1="655" y1="128" x2="655" y2="170" marker-end="url(#m-n)"/>
+      <line class="neutral" x1="760" y1="128" x2="760" y2="170" marker-end="url(#m-n)"/>
+      <line class="neutral" x1="865" y1="128" x2="865" y2="170" marker-end="url(#m-n)"/>
+
+      <g class="el block inner" data-id="b-adc" tabindex="0" role="button" aria-label="Preamps and analog to digital converter">
+        <rect x="400" y="72" width="195" height="56" rx="8"/>
+        <text class="t" x="497" y="96" text-anchor="middle">Preamps + ADC</text>
+        <text class="s" x="497" y="115" text-anchor="middle">voltage to numbers</text>
+      </g>
+      <g class="el block inner" data-id="b-dac" tabindex="0" role="button" aria-label="Digital to analog converter">
+        <rect x="610" y="72" width="300" height="56" rx="8"/>
+        <text class="t" x="760" y="96" text-anchor="middle">DAC</text>
+        <text class="s" x="760" y="115" text-anchor="middle">numbers to voltage</text>
+      </g>
+
+      <g class="el block" data-id="p-in1" tabindex="0" role="button" aria-label="Input 1">
+        <rect x="400" y="176" width="90" height="48" rx="8"/>
+        <text class="t" x="445" y="197" text-anchor="middle">Input 1</text>
+        <text class="s" x="445" y="214" text-anchor="middle">mic, 48 V</text>
+      </g>
+      <g class="el block" data-id="p-in2" tabindex="0" role="button" aria-label="Input 2">
+        <rect x="505" y="176" width="90" height="48" rx="8"/>
+        <text class="t" x="550" y="197" text-anchor="middle">Input 2</text>
+        <text class="s" x="550" y="214" text-anchor="middle">reference</text>
+      </g>
+      <g class="el block" data-id="p-out3" tabindex="0" role="button" aria-label="Output 3">
+        <rect x="610" y="176" width="90" height="48" rx="8"/>
+        <text class="t" x="655" y="197" text-anchor="middle">Output 3</text>
+        <text class="s" x="655" y="214" text-anchor="middle">reference</text>
+      </g>
+      <g class="el block" data-id="p-out1" tabindex="0" role="button" aria-label="Output 1">
+        <rect x="715" y="176" width="90" height="48" rx="8"/>
+        <text class="t" x="760" y="197" text-anchor="middle">Output 1</text>
+        <text class="s" x="760" y="214" text-anchor="middle">left</text>
+      </g>
+      <g class="el block" data-id="p-out2" tabindex="0" role="button" aria-label="Output 2">
+        <rect x="820" y="176" width="90" height="48" rx="8"/>
+        <text class="t" x="865" y="197" text-anchor="middle">Output 2</text>
+        <text class="s" x="865" y="214" text-anchor="middle">right</text>
+      </g>
+
+      <g class="el block" data-id="b-pc" tabindex="0" role="button" aria-label="PC">
+        <rect x="30" y="56" width="210" height="124" rx="10"/>
+        <text class="t" x="135" y="84" text-anchor="middle">PC</text>
+        <text class="s" x="135" y="104" text-anchor="middle">Python or REW</text>
+        <text class="s" x="135" y="136" text-anchor="middle">Creates the test signal</text>
+        <text class="s" x="135" y="156" text-anchor="middle">Analyses the recording</text>
+      </g>
+
+      <g class="el block" data-id="b-recv" tabindex="0" role="button" aria-label="Outlaw RR2160 Mk II receiver">
+        <rect x="700" y="336" width="230" height="84" rx="10"/>
+        <text class="t" x="815" y="362" text-anchor="middle">Outlaw RR2160 Mk II</text>
+        <text class="s" x="815" y="383" text-anchor="middle">Line input, fixed volume</text>
+        <text class="s" x="815" y="402" text-anchor="middle">Power amplifier, left and right</text>
+      </g>
+      <g class="el block" data-id="b-spkL" tabindex="0" role="button" aria-label="Left Magnepan LRS+ panel">
+        <rect x="590" y="500" width="160" height="80" rx="10"/>
+        <text class="t" x="670" y="534" text-anchor="middle">Magnepan LRS+</text>
+        <text class="s" x="670" y="555" text-anchor="middle">Left, under test</text>
+      </g>
+      <g class="el block" data-id="b-spkR" tabindex="0" role="button" aria-label="Right Magnepan LRS+ panel">
+        <rect x="770" y="500" width="160" height="80" rx="10"/>
+        <text class="t" x="850" y="534" text-anchor="middle">Magnepan LRS+</text>
+        <text class="s" x="850" y="555" text-anchor="middle">Right, silent in this test</text>
+      </g>
+      <g class="el block" data-id="b-mic" tabindex="0" role="button" aria-label="Dayton EMM-6 microphone">
+        <rect x="250" y="500" width="220" height="80" rx="10"/>
+        <text class="t" x="360" y="534" text-anchor="middle">Dayton EMM-6 microphone</text>
+        <text class="s" x="360" y="555" text-anchor="middle">2 to 5 cm from the bass section</text>
+      </g>
+
+      <g class="el wire t-digital" data-id="w-usbout" tabindex="0" role="button" aria-label="USB playback, PC to interface">
+        <path class="base" d="M240 98 L376 98" marker-end="url(#m-digital)"/>
+        <path class="flow" d="M240 98 L372 98"/>
+        <path class="hit" d="M240 98 L376 98"/>
+        <text class="lbl" x="308" y="86" text-anchor="middle">USB playback</text>
+      </g>
+      <g class="el wire t-digital" data-id="w-usbin" tabindex="0" role="button" aria-label="USB recording, interface to PC">
+        <path class="base" d="M380 142 L244 142" marker-end="url(#m-digital)"/>
+        <path class="flow" d="M380 142 L248 142"/>
+        <path class="hit" d="M380 142 L244 142"/>
+        <text class="lbl" x="312" y="162" text-anchor="middle">USB recording</text>
+      </g>
+      <g class="el wire t-line" data-id="w-loop" tabindex="0" role="button" aria-label="Loopback, output 3 to input 2">
+        <path class="base" d="M655 224 L655 268 L550 268 L550 228" marker-end="url(#m-line)"/>
+        <path class="flow" d="M655 224 L655 268 L550 268 L550 232"/>
+        <path class="hit" d="M655 224 L655 268 L550 268 L550 228"/>
+        <text class="lbl" x="602" y="288" text-anchor="middle">Loopback</text>
+      </g>
+      <g class="el wire t-line" data-id="w-lineL" tabindex="0" role="button" aria-label="Line level left, output 1 to receiver">
+        <path class="base" d="M760 224 L760 332" marker-end="url(#m-line)"/>
+        <path class="flow" d="M760 224 L760 328"/>
+        <path class="hit" d="M760 224 L760 332"/>
+        <text class="lbl" x="771" y="284">Left</text>
+      </g>
+      <g class="el wire t-line" data-id="w-lineR" tabindex="0" role="button" aria-label="Line level right, output 2 to receiver">
+        <path class="base" d="M865 224 L865 332" marker-end="url(#m-line)"/>
+        <path class="flow" d="M865 224 L865 328"/>
+        <path class="hit" d="M865 224 L865 332"/>
+        <text class="lbl" x="876" y="284">Right</text>
+      </g>
+      <g class="el wire t-spk" data-id="w-spkL" tabindex="0" role="button" aria-label="Speaker level, receiver to left panel">
+        <path class="base" d="M730 420 L730 495" marker-end="url(#m-spk)"/>
+        <path class="flow" d="M730 420 L730 490"/>
+        <path class="hit" d="M730 420 L730 495"/>
+        <text class="lbl" x="743" y="464">Speaker level</text>
+      </g>
+      <g class="el wire t-spk" data-id="w-spkR" tabindex="0" role="button" aria-label="Speaker level, receiver to right panel">
+        <path class="base" d="M850 420 L850 495" marker-end="url(#m-spk)"/>
+        <path class="flow" d="M850 420 L850 490"/>
+        <path class="hit" d="M850 420 L850 495"/>
+      </g>
+      <g class="el wire t-air" data-id="w-air" tabindex="0" role="button" aria-label="Sound, left panel to microphone">
+        <path class="base" d="M586 540 q-4 -14 -8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 L475 540" marker-end="url(#m-air)"/>
+        <path class="flow" d="M586 540 q-4 -14 -8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 L482 540"/>
+        <path class="hit" d="M586 540 L475 540"/>
+        <text class="lbl" x="530" y="514" text-anchor="middle">Sound</text>
+      </g>
+      <g class="el wire t-mic" data-id="w-mic" tabindex="0" role="button" aria-label="Microphone level, microphone to input 1">
+        <path class="base" d="M445 500 L445 229" marker-end="url(#m-mic)"/>
+        <path class="flow" d="M445 500 L445 234"/>
+        <path class="hit" d="M445 500 L445 229"/>
+        <text class="lbl" x="456" y="372">Microphone level</text>
+        <text class="s" x="456" y="390">48 V power goes down this cable</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="legend" aria-label="Legend">
+    <span><svg viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="38" y2="5" stroke="var(--c-digital)" stroke-width="3" stroke-dasharray="2 8" stroke-linecap="round"/></svg>Digital samples (USB)</span>
+    <span><svg viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="38" y2="5" stroke="var(--c-line)" stroke-width="3" stroke-dasharray="10 6" stroke-linecap="round"/></svg>Line-level voltage</span>
+    <span><svg viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="38" y2="5" stroke="var(--c-spk)" stroke-width="4.5" stroke-dasharray="16 6" stroke-linecap="round"/></svg>Speaker-level power</span>
+    <span><svg viewBox="0 0 40 10" aria-hidden="true"><path d="M2 5 q4 -8 8 0 t8 0 t8 0 t8 0" fill="none" stroke="var(--c-air)" stroke-width="2.5"/></svg>Sound in air</span>
+    <span><svg viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="38" y2="5" stroke="var(--c-mic)" stroke-width="2" stroke-dasharray="6 6" stroke-linecap="round"/></svg>Microphone-level voltage</span>
+  </div>
+  </div>
+
+  <aside class="side">
+    <section class="card" aria-live="polite">
+      <h2>Follow the signal</h2>
+      <div class="controls">
+        <button id="prev" type="button">Back</button>
+        <button id="next" type="button" class="primary">Next step</button>
+        <button id="play" type="button">Play</button>
+        <button id="all" type="button">Show all flows</button>
+      </div>
+      <div class="count" id="stepCount"></div>
+      <p id="stepTitle"></p>
+      <p id="stepText"></p>
+    </section>
+    <section class="card" aria-live="polite">
+      <h2>Details</h2>
+      <p id="detailName"></p>
+      <dl id="detailList"></dl>
+    </section>
+  </aside>
+  </div>
+</main>
+
+<script>
+const info = {
+  'b-pc': { name: 'PC', rows: [
+    ['Role', 'Runs Python or Room EQ Wizard. It creates the test signal, plays it, records at the same time, and compares the two recorded channels.'],
+    ['Form of the signal', 'A list of numbers (samples), typically 48,000 per second at 24 bits each.'],
+    ['Note', 'All volume changes should be made here, digitally, so the amplifier gain stays fixed.'] ] },
+  'b-iface': { name: 'Behringer UMC204HD audio interface', rows: [
+    ['Role', 'Translates between numbers on the PC and voltages on the cables, in both directions.'],
+    ['Channels', 'Two inputs and four playback channels. This setup uses three: left, right and a reference.'],
+    ['Settings', 'Phantom power on, direct monitoring off, input gain with about 10 dB of headroom, and the output knob left at one marked position.'] ] },
+  'b-dac': { name: 'DAC (digital to analog converter)', rows: [
+    ['Role', 'Turns each incoming number into a voltage, tens of thousands of times per second.'],
+    ['In a measurement', 'The channel under test and channel 3 carry the same test signal. The other speaker channel is silent.'],
+    ['When listening', 'Channels 1 and 2 carry the corrected left and right music.'] ] },
+  'b-adc': { name: 'Preamps and ADC (analog to digital converter)', rows: [
+    ['Role', 'The preamp raises the small microphone voltage. The ADC then measures each input voltage and turns it into numbers.'],
+    ['Timing', 'Both inputs are sampled at the same instants, which is what makes the reference channel useful.'] ] },
+  'p-in1': { name: 'Input 1: microphone', rows: [
+    ['Carries', 'What the speaker actually produced, as heard by the microphone.'],
+    ['Connector', 'XLR, with 48 V phantom power switched on.'] ] },
+  'p-in2': { name: 'Input 2: reference', rows: [
+    ['Carries', 'A direct copy of the test signal from output 3.'],
+    ['Purpose', 'Shows exactly when, and at what level, the signal left the interface.'] ] },
+  'p-out1': { name: 'Output 1: left channel', rows: [
+    ['Carries', 'The left signal as a line-level voltage: the test signal when measuring the left panel, music when listening.'],
+    ['Connector', 'Check the manual for which jacks carry channels 1 and 2. The receiver end is RCA.'] ] },
+  'p-out2': { name: 'Output 2: right channel', rows: [
+    ['Carries', 'The right signal. It is silent while the left panel is measured.'],
+    ['Connector', 'The same type of jack as output 1.'] ] },
+  'p-out3': { name: 'Output 3: reference', rows: [
+    ['Carries', 'A copy of whichever test signal is being played to the panel under test.'],
+    ['Connector', 'Check the manual for which jack carries channel 3. It is likely an RCA playback jack, which needs an RCA to 1/4-inch cable to reach input 2.'] ] },
+  'b-recv': { name: 'Outlaw RR2160 Mk II receiver', rows: [
+    ['Role', 'Multiplies each line-level voltage by a fixed factor and supplies the current the speakers need.'],
+    ['Input', 'One analog line input, left and right.'],
+    ['Settings', 'Tone off, speaker EQ off, balance centred, and one volume setting that you write down and never change during a session.'] ] },
+  'b-spkL': { name: 'Magnepan LRS+, left panel', rows: [
+    ['Role', 'A thin film diaphragm moves the air, radiating from the front and the back.'],
+    ['Why it matters', 'The distortion you want to correct is added here.'],
+    ['Ratings', '4 ohms, 86 dB at 2.83 V and 500 Hz, so it needs a lot of power as the level rises.'] ] },
+  'b-spkR': { name: 'Magnepan LRS+, right panel', rows: [
+    ['In this test', 'Silent, so it does not leak into the microphone.'],
+    ['Its own measurement', 'Play the test signal on channel 2 and move the microphone here. No cables change.'],
+    ['Why measure both', 'The two panels will not be identical, so each gets its own correction.'] ] },
+  'b-mic': { name: 'Dayton EMM-6 microphone', rows: [
+    ['Role', 'Converts sound pressure into a small voltage, about 10 mV per pascal (1 pascal is 94 dB SPL).'],
+    ['Limit', 'Rated to 127 dB SPL at 1% distortion; keep the level at the mic well below that.'],
+    ['Calibration', 'Its per-unit calibration file corrects the frequency response in software.'] ] },
+  'w-usbout': { name: 'USB playback: PC to interface', rows: [
+    ['Signal type', 'Digital samples.'],
+    ['Content', 'Up to four channels, typically 24-bit at 48 kHz (the interface supports up to 192 kHz).'],
+    ['Quality', 'The numbers arrive exactly as sent; this link adds no noise or distortion.'] ] },
+  'w-usbin': { name: 'USB recording: interface to PC', rows: [
+    ['Signal type', 'Digital samples.'],
+    ['Content', 'Channel 1 is the microphone; channel 2 is the reference loopback.'],
+    ['Same cable', 'This travels over the same USB cable as playback.'] ] },
+  'w-loop': { name: 'Loopback: output 3 to input 2', rows: [
+    ['Signal type', 'Line-level analog voltage, roughly 1 volt.'],
+    ['Cable', 'A short cable from the channel 3 jack to input 2.'],
+    ['Purpose', 'Gives the PC a clean copy to compare against, and removes the interface\'s own delay from the measurement.'] ] },
+  'w-lineL': { name: 'Line level, left: output 1 to receiver', rows: [
+    ['Signal type', 'Line-level analog voltage, roughly 1 volt, with almost no current.'],
+    ['Cable', 'To the left RCA jack of an analog line input on the receiver.'],
+    ['In this test', 'Carries the test signal.'] ] },
+  'w-lineR': { name: 'Line level, right: output 2 to receiver', rows: [
+    ['Signal type', 'Line-level analog voltage.'],
+    ['Cable', 'To the right RCA jack of the same line input.'],
+    ['In this test', 'Silent. It carries the right channel when measuring the right panel or listening in stereo.'] ] },
+  'w-spkL': { name: 'Speaker level: receiver to left panel', rows: [
+    ['Signal type', 'The same waveform, much larger: several volts and up to several amperes into 4 ohms.'],
+    ['Cable', 'Ordinary speaker wire from the left speaker terminals.'],
+    ['Caution', 'Start at a low volume and raise it gradually.'] ] },
+  'w-spkR': { name: 'Speaker level: receiver to right panel', rows: [
+    ['Signal type', 'Speaker-level power, as on the left.'],
+    ['Cable', 'Speaker wire from the right speaker terminals.'],
+    ['In this test', 'No signal, because channel 2 is silent.'] ] },
+  'w-air': { name: 'Sound: left panel to microphone', rows: [
+    ['Signal type', 'A pressure wave in air, travelling 2 to 5 cm.'],
+    ['Delay', 'About 0.06 to 0.15 milliseconds at this distance.'],
+    ['What else gets in', 'Room reflections and background noise join here, which is why the mic is kept close and the room quiet.'] ] },
+  'w-mic': { name: 'Microphone level: microphone to input 1', rows: [
+    ['Signal type', 'A very small analog voltage, typically tens of millivolts.'],
+    ['Cable', 'A balanced XLR cable.'],
+    ['Power', 'The same cable carries 48 V phantom power from the interface down to the microphone.'] ] }
+};
+
+const steps = [
+  { title: 'The PC creates the test signal',
+    text: 'Software generates a tone, sweep or music excerpt as a list of numbers. Nothing is analog yet.',
+    on: ['b-pc'], show: 'b-pc' },
+  { title: 'USB carries the numbers to the interface',
+    text: 'The test signal is addressed to channel 1 (left) and channel 3 (reference). Channel 2 is sent silence.',
+    on: ['b-pc', 'w-usbout', 'b-dac'], show: 'w-usbout' },
+  { title: 'The DAC turns numbers into voltage',
+    text: 'Outputs 1 and 3 now carry identical line-level voltages of roughly 1 volt.',
+    on: ['b-dac', 'p-out1', 'p-out3'], show: 'b-dac' },
+  { title: 'Output 3 loops straight back as the reference',
+    text: 'A short cable returns a clean copy to input 2. This records exactly what was sent and when.',
+    on: ['p-out3', 'w-loop', 'p-in2'], show: 'w-loop' },
+  { title: 'Output 1 feeds the receiver',
+    text: 'The line-level signal enters the left analog input. The receiver multiplies it by a fixed gain.',
+    on: ['p-out1', 'w-lineL', 'b-recv'], show: 'w-lineL' },
+  { title: 'The receiver drives the left panel',
+    text: 'The waveform is now several volts with real current behind it, enough to move the diaphragm.',
+    on: ['b-recv', 'w-spkL', 'b-spkL'], show: 'w-spkL' },
+  { title: 'The panel turns electricity into sound',
+    text: 'The film moves the air. This is where the speaker adds the distortion you want to measure.',
+    on: ['b-spkL', 'w-air', 'b-mic'], show: 'w-air' },
+  { title: 'The microphone turns sound back into voltage',
+    text: 'About 10 mV per pascal travels up the XLR cable, while 48 V power travels down it.',
+    on: ['b-mic', 'w-mic', 'p-in1'], show: 'w-mic' },
+  { title: 'The ADC turns both inputs into numbers',
+    text: 'The mic and the reference are sampled at the same instants, then sent to the PC over USB.',
+    on: ['p-in1', 'p-in2', 'b-adc', 'w-usbin', 'b-pc'], show: 'b-adc' },
+  { title: 'The PC compares the two channels',
+    text: 'It works out how the amplifier, panel and air scaled and delayed each frequency, and what distortion they added. The correction model is built from that.',
+    on: ['b-pc'], show: 'b-pc' },
+  { title: 'Measuring the right panel',
+    text: 'Play the test signal on channel 2 and move the microphone to the right panel. No cables change, which is what the extra outputs are for.',
+    on: ['p-out2', 'w-lineR', 'b-recv', 'w-spkR', 'b-spkR'], show: 'b-spkR' },
+  { title: 'Listening in stereo',
+    text: 'Corrected music plays on channels 1 and 2 through the same cables. The microphone and reference are not needed.',
+    on: ['b-pc', 'w-usbout', 'b-dac', 'p-out1', 'p-out2', 'w-lineL', 'w-lineR', 'b-recv', 'w-spkL', 'w-spkR', 'b-spkL', 'b-spkR'], show: 'b-dac' }
+];
+
+const svg = document.getElementById('dia');
+const els = Array.from(svg.querySelectorAll('[data-id]'));
+const byId = id => svg.querySelector('[data-id="' + id + '"]');
+let idx = -1, timer = null;
+
+function showDetail(id) {
+  const d = info[id];
+  if (!d) return;
+  els.forEach(e => e.classList.toggle('sel', e.dataset.id === id));
+  document.getElementById('detailName').textContent = d.name;
+  const dl = document.getElementById('detailList');
+  dl.textContent = '';
+  d.rows.forEach(r => {
+    const dt = document.createElement('dt'); dt.textContent = r[0];
+    const dd = document.createElement('dd'); dd.textContent = r[1];
+    dl.append(dt, dd);
+  });
+}
+
+function render() {
+  const count = document.getElementById('stepCount');
+  const title = document.getElementById('stepTitle');
+  const text = document.getElementById('stepText');
+  els.forEach(e => e.classList.remove('on'));
+  if (idx < 0) {
+    svg.classList.remove('tracing');
+    count.textContent = 'Overview';
+    title.textContent = 'All flows are running';
+    text.textContent = 'Press "Next step" to follow one signal around the loop, from the PC out to the left speaker and back.';
+    return;
+  }
+  const s = steps[idx];
+  svg.classList.add('tracing');
+  s.on.forEach(id => { const e = byId(id); if (e) e.classList.add('on'); });
+  count.textContent = 'Step ' + (idx + 1) + ' of ' + steps.length;
+  title.textContent = s.title;
+  text.textContent = s.text;
+  showDetail(s.show);
+}
+
+function stopPlay() {
+  if (timer) { clearInterval(timer); timer = null; }
+  document.getElementById('play').textContent = 'Play';
+}
+
+document.getElementById('next').addEventListener('click', () => {
+  stopPlay(); idx = (idx + 1) % steps.length; render();
+});
+document.getElementById('prev').addEventListener('click', () => {
+  stopPlay(); idx = idx <= 0 ? steps.length - 1 : idx - 1; render();
+});
+document.getElementById('all').addEventListener('click', () => {
+  stopPlay(); idx = -1; render();
+});
+document.getElementById('play').addEventListener('click', () => {
+  if (timer) { stopPlay(); return; }
+  document.getElementById('play').textContent = 'Pause';
+  idx = (idx + 1) % steps.length; render();
+  timer = setInterval(() => { idx = (idx + 1) % steps.length; render(); }, 4000);
+});
+
+els.forEach(e => {
+  e.addEventListener('click', () => showDetail(e.dataset.id));
+  e.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); showDetail(e.dataset.id); }
+  });
+});
+
+render();
+showDetail('b-iface');
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# Python environment and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Recordings and corrected songs: large, and they contain commercial music.
+# They stay on the measuring computer.
+captures/
+corrected/

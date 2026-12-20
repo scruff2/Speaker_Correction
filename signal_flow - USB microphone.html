@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speaker measurement setup: signal flow (USB microphone)</title>
+<style>
+  :root {
+    --bg: #f6f6f3; --panel: #ffffff; --text: #1f2328; --muted: #5c6570;
+    --border: #cfd3d8; --block: #ffffff; --block2: #eef1f4; --cont: #f0f1f3;
+    --c-digital: #2563eb; --c-spk: #c2410c; --c-air: #7e22ce;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a; --panel: #1d2025; --text: #e6e8eb; --muted: #9aa3ad;
+      --border: #3a4048; --block: #23272d; --block2: #2d323a; --cont: #1a1d21;
+      --c-digital: #60a5fa; --c-spk: #fb923c; --c-air: #c084fc;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 40px; background: var(--bg); color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+  p.lead { margin: 0 0 16px; color: var(--muted); }
+  .side { display: grid; gap: 16px; margin-top: 16px; }
+  @media (min-width: 1000px) {
+    body { padding: 12px 16px; }
+    main { max-width: 1700px; }
+    h1 { font-size: 19px; margin-bottom: 2px; }
+    p.lead { margin-bottom: 10px; font-size: 14px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 16px; align-items: start; }
+    .diagram svg { max-height: calc(100vh - 170px); min-height: 260px; }
+    .legend { margin: 8px 4px 0; }
+    .side { margin-top: 0; gap: 12px; position: sticky; top: 12px; max-height: calc(100vh - 118px); overflow-y: auto; }
+    .side .card { padding: 14px; }
+  }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .diagram { padding: 8px; }
+  svg { display: block; width: 100%; height: auto; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 4px 16px; font-size: 13px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .legend svg { width: 40px; height: 10px; flex: none; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  button {
+    font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--block2); color: var(--text);
+  }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--text); color: var(--panel); border-color: var(--text); }
+  button:focus-visible, .el:focus-visible, .cont:focus-visible { outline: 2px solid var(--c-digital); outline-offset: 2px; }
+  .count { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  #stepTitle { font-weight: 600; margin: 0 0 4px; }
+  #stepText { margin: 0; }
+  dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; }
+  dt { color: var(--muted); font-size: 13px; padding-top: 1px; }
+  dd { margin: 0; }
+  #detailName { font-weight: 600; margin: 0 0 8px; }
+
+  .t  { fill: var(--text); font-size: 14px; font-weight: 600; }
+  .s  { fill: var(--muted); font-size: 12px; }
+  .lbl { font-size: 12px; font-weight: 600; }
+  .block rect { fill: var(--block); stroke: var(--border); stroke-width: 1; }
+  .block.inner rect { fill: var(--block2); }
+  .block.note rect { stroke-dasharray: 5 4; stroke: var(--muted); }
+  .cont rect { fill: var(--cont); stroke: var(--border); stroke-width: 1; }
+  .cont { cursor: pointer; }
+  .el { cursor: pointer; transition: opacity .25s; }
+  .el.sel rect, .cont.sel rect { stroke: var(--text); stroke-width: 2; stroke-dasharray: none; }
+  .el.sel .base { stroke-opacity: .7; }
+  .base { fill: none; stroke-width: 3; stroke-opacity: .28; }
+  .flow { fill: none; stroke-width: 3; stroke-linecap: round; }
+  .hit  { fill: none; stroke: transparent; stroke-width: 22; }
+  .neutral { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+  .mk { fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+  .t-digital .base, .t-digital .flow, .mk-digital { stroke: var(--c-digital); }
+  .t-spk .base, .t-spk .flow, .mk-spk { stroke: var(--c-spk); }
+  .t-air .base, .t-air .flow, .mk-air { stroke: var(--c-air); }
+  .mk-n { stroke: var(--muted); }
+  .t-digital .lbl { fill: var(--c-digital); }
+  .t-spk .lbl { fill: var(--c-spk); } .t-air .lbl { fill: var(--c-air); }
+
+  .t-digital .flow { stroke-dasharray: 2 8;  --len: 10; }
+  .t-spk .flow     { stroke-dasharray: 16 6; --len: 22; stroke-width: 4.5; }
+  .t-spk .base     { stroke-width: 4.5; }
+  .t-air .flow     { stroke-dasharray: 6 6;  --len: 12; }
+
+  @keyframes run { to { stroke-dashoffset: calc(-1 * var(--len)); } }
+  @media (prefers-reduced-motion: no-preference) {
+    .flow { animation: run .7s linear infinite; }
+    svg.tracing .el:not(.on) .flow { animation-play-state: paused; }
+  }
+  svg.tracing .el { opacity: .35; }
+  svg.tracing .el.on { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Speaker measurement setup: signal flow (USB microphone)</h1>
+  <p class="lead">The laptop sends audio to the receiver over USB and records the panel with a USB microphone. There is no audio interface, so software aligns the two clocks. Select any block or connection for details, or step through the path in order.</p>
+
+  <div class="layout">
+  <div class="main-col">
+  <div class="card diagram">
+    <svg id="dia" viewBox="0 0 960 600" role="img" aria-labelledby="diaTitle diaDesc">
+      <title id="diaTitle">Signal flow between the laptop, receiver, speakers and USB microphone</title>
+      <desc id="diaDesc">Playback software on the laptop sends digital samples over USB to the Outlaw RR2160 Mk II, whose converter, volume control and power amplifier drive the two Magnepan panels. A USB measurement microphone picks up the sound of the panel under test and returns digital samples to the laptop over a second USB cable. The receiver and the microphone run on separate clocks, so synchronization software re-times the recording before analysis.</desc>
+      <defs>
+        <marker id="m-digital" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path class="mk mk-digital" d="M2 1L8 5L2 9"/></marker>
+        <marker id="m-spk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path class="mk mk-spk" d="M2 1L8 5L2 9"/></marker>
+        <marker id="m-air" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path class="mk mk-air" d="M2 1L8 5L2 9"/></marker>
+        <marker id="m-n" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path class="mk mk-n" d="M2 1L8 5L2 9"/></marker>
+      </defs>
+
+      <g class="cont" data-id="b-laptop" tabindex="0" role="button" aria-label="Laptop">
+        <rect x="30" y="30" width="330" height="236" rx="12"/>
+        <text class="t" x="195" y="53" text-anchor="middle">Laptop (Linux or Windows)</text>
+      </g>
+      <g class="cont" data-id="b-recv" tabindex="0" role="button" aria-label="Outlaw RR2160 Mk II receiver">
+        <rect x="560" y="30" width="370" height="236" rx="12"/>
+        <text class="t" x="745" y="53" text-anchor="middle">Outlaw RR2160 Mk II</text>
+      </g>
+
+      <line class="neutral" x1="195" y1="114" x2="195" y2="129" marker-end="url(#m-n)"/>
+      <line class="neutral" x1="195" y1="182" x2="195" y2="197" marker-end="url(#m-n)"/>
+      <path class="neutral" d="M50 226 L40 226 L40 90 L46 90" marker-end="url(#m-n)"/>
+      <line class="neutral" x1="745" y1="114" x2="745" y2="129" marker-end="url(#m-n)"/>
+      <line class="neutral" x1="745" y1="182" x2="745" y2="197" marker-end="url(#m-n)"/>
+
+      <g class="el block inner" data-id="b-ana" tabindex="0" role="button" aria-label="Analysis and correction software">
+        <rect x="50" y="66" width="290" height="48" rx="8"/>
+        <text class="t" x="195" y="87" text-anchor="middle">Analysis and correction</text>
+        <text class="s" x="195" y="104" text-anchor="middle">model, pre-distortion</text>
+      </g>
+      <g class="el block inner" data-id="b-play" tabindex="0" role="button" aria-label="Playback software">
+        <rect x="50" y="134" width="290" height="48" rx="8"/>
+        <text class="t" x="195" y="155" text-anchor="middle">Playback</text>
+        <text class="s" x="195" y="172" text-anchor="middle">test signals, markers, music</text>
+      </g>
+      <g class="el block inner" data-id="b-sync" tabindex="0" role="button" aria-label="Synchronization software">
+        <rect x="50" y="202" width="290" height="48" rx="8"/>
+        <text class="t" x="195" y="223" text-anchor="middle">Synchronization</text>
+        <text class="s" x="195" y="240" text-anchor="middle">re-times the recording</text>
+      </g>
+
+      <g class="el block inner" data-id="b-dac" tabindex="0" role="button" aria-label="USB input and digital to analog converter">
+        <rect x="580" y="66" width="330" height="48" rx="8"/>
+        <text class="t" x="745" y="87" text-anchor="middle">USB input + DAC</text>
+        <text class="s" x="745" y="104" text-anchor="middle">numbers to voltage, receiver clock</text>
+      </g>
+      <g class="el block inner" data-id="b-vol" tabindex="0" role="button" aria-label="Volume control">
+        <rect x="580" y="134" width="330" height="48" rx="8"/>
+        <text class="t" x="745" y="155" text-anchor="middle">Volume, fixed setting</text>
+        <text class="s" x="745" y="172" text-anchor="middle">tone off, speaker EQ off</text>
+      </g>
+      <g class="el block inner" data-id="b-amp" tabindex="0" role="button" aria-label="Power amplifier">
+        <rect x="580" y="202" width="330" height="48" rx="8"/>
+        <text class="t" x="745" y="223" text-anchor="middle">Power amplifier</text>
+        <text class="s" x="745" y="240" text-anchor="middle">left and right</text>
+      </g>
+
+      <g class="el block note" data-id="n-clock" tabindex="0" role="button" aria-label="Two separate clocks">
+        <rect x="30" y="330" width="215" height="64" rx="10"/>
+        <text class="t" x="137" y="357" text-anchor="middle">Two separate clocks</text>
+        <text class="s" x="137" y="377" text-anchor="middle">Aligned in software by markers</text>
+      </g>
+
+      <g class="el block" data-id="b-spkL" tabindex="0" role="button" aria-label="Left Magnepan LRS+ panel">
+        <rect x="590" y="500" width="160" height="80" rx="10"/>
+        <text class="t" x="670" y="534" text-anchor="middle">Magnepan LRS+</text>
+        <text class="s" x="670" y="555" text-anchor="middle">Left, under test</text>
+      </g>
+      <g class="el block" data-id="b-spkR" tabindex="0" role="button" aria-label="Right Magnepan LRS+ panel">
+        <rect x="770" y="500" width="160" height="80" rx="10"/>
+        <text class="t" x="850" y="534" text-anchor="middle">Magnepan LRS+</text>
+        <text class="s" x="850" y="555" text-anchor="middle">Right, silent in this test</text>
+      </g>
+      <g class="el block" data-id="b-mic" tabindex="0" role="button" aria-label="USB measurement microphone">
+        <rect x="200" y="490" width="285" height="90" rx="10"/>
+        <text class="t" x="342" y="518" text-anchor="middle">USB measurement microphone</text>
+        <text class="s" x="342" y="539" text-anchor="middle">Capsule, preamp and ADC in one body</text>
+        <text class="s" x="342" y="558" text-anchor="middle">Runs on its own clock</text>
+      </g>
+
+      <g class="el wire t-digital" data-id="w-usbout" tabindex="0" role="button" aria-label="USB playback, laptop to receiver">
+        <path class="base" d="M340 158 L460 158 L460 90 L576 90" marker-end="url(#m-digital)"/>
+        <path class="flow" d="M340 158 L460 158 L460 90 L572 90"/>
+        <path class="hit" d="M340 158 L460 158 L460 90 L576 90"/>
+        <text class="lbl" x="518" y="78" text-anchor="middle">USB playback</text>
+      </g>
+      <g class="el wire t-spk" data-id="w-spkL" tabindex="0" role="button" aria-label="Speaker level, receiver to left panel">
+        <path class="base" d="M670 250 L670 495" marker-end="url(#m-spk)"/>
+        <path class="flow" d="M670 250 L670 490"/>
+        <path class="hit" d="M670 250 L670 495"/>
+        <text class="lbl" x="683" y="390">Speaker level</text>
+      </g>
+      <g class="el wire t-spk" data-id="w-spkR" tabindex="0" role="button" aria-label="Speaker level, receiver to right panel">
+        <path class="base" d="M850 250 L850 495" marker-end="url(#m-spk)"/>
+        <path class="flow" d="M850 250 L850 490"/>
+        <path class="hit" d="M850 250 L850 495"/>
+      </g>
+      <g class="el wire t-air" data-id="w-air" tabindex="0" role="button" aria-label="Sound, left panel to microphone">
+        <path class="base" d="M586 540 q-4 -14 -8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 L491 540" marker-end="url(#m-air)"/>
+        <path class="flow" d="M586 540 q-4 -14 -8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 t-8 0 L498 540"/>
+        <path class="hit" d="M586 540 L491 540"/>
+        <text class="lbl" x="540" y="514" text-anchor="middle">Sound</text>
+      </g>
+      <g class="el wire t-digital" data-id="w-usbin" tabindex="0" role="button" aria-label="USB recording, microphone to laptop">
+        <path class="base" d="M270 490 L270 255" marker-end="url(#m-digital)"/>
+        <path class="flow" d="M270 490 L270 260"/>
+        <path class="hit" d="M270 490 L270 255"/>
+        <text class="lbl" x="282" y="384">USB recording</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="legend" aria-label="Legend">
+    <span><svg viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="38" y2="5" stroke="var(--c-digital)" stroke-width="3" stroke-dasharray="2 8" stroke-linecap="round"/></svg>Digital samples (USB)</span>
+    <span><svg viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="38" y2="5" stroke="var(--c-spk)" stroke-width="4.5" stroke-dasharray="16 6" stroke-linecap="round"/></svg>Speaker-level power</span>
+    <span><svg viewBox="0 0 40 10" aria-hidden="true"><path d="M2 5 q4 -8 8 0 t8 0 t8 0 t8 0" fill="none" stroke="var(--c-air)" stroke-width="2.5"/></svg>Sound in air</span>
+    <span><svg viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="38" y2="5" stroke="var(--muted)" stroke-width="1.5"/></svg>Inside a device</span>
+  </div>
+  </div>
+
+  <aside class="side">
+    <section class="card" aria-live="polite">
+      <h2>Follow the signal</h2>
+      <div class="controls">
+        <button id="prev" type="button">Back</button>
+        <button id="next" type="button" class="primary">Next step</button>
+        <button id="play" type="button">Play</button>
+        <button id="all" type="button">Show all flows</button>
+      </div>
+      <div class="count" id="stepCount"></div>
+      <p id="stepTitle"></p>
+      <p id="stepText"></p>
+    </section>
+    <section class="card" aria-live="polite">
+      <h2>Details</h2>
+      <p id="detailName"></p>
+      <dl id="detailList"></dl>
+    </section>
+  </aside>
+  </div>
+</main>
+
+<script>
+const info = {
+  'b-laptop': { name: 'Laptop', rows: [
+    ['Role', 'Runs all the software: playback, synchronization, analysis and correction.'],
+    ['Connections', 'Two USB ports: one to the receiver, one to the microphone. Avoid sharing an unpowered hub.'],
+    ['Settings', 'System volume at 100% and all audio processing off, so samples reach the receiver unchanged. Linux gives the most direct device access.'],
+    ['If you hear hum', 'Run on battery during measurements; the USB cable ties the laptop\'s ground to the receiver\'s.'] ] },
+  'b-ana': { name: 'Analysis and correction', rows: [
+    ['Role', 'Compares the re-timed recording with what was played, and fits a model of the chain: digital signal in, microphone signal out.'],
+    ['Output', 'Frequency response, distortion against level, and a pre-distorted version of the music for listening.'],
+    ['Limits', 'Correction is kept to low frequencies and passes through a headroom limiter.'] ] },
+  'b-play': { name: 'Playback', rows: [
+    ['Role', 'Sends test signals, marker chirps or corrected music to the receiver, and passes the same known waveform to synchronization.'],
+    ['Calibration schedule', 'Markers and test segments alternate, never overlapping, with 100 to 300 ms gaps for ringing to die away.'],
+    ['Volume', 'All level changes are made here, digitally.'] ] },
+  'b-sync': { name: 'Synchronization', rows: [
+    ['Role', 'Finds each marker in the recording, measures the start offset and the clock drift, and resamples the recording onto the playback timebase.'],
+    ['Precision', 'A wideband chirp can be located to a few microseconds, about 1 degree of phase at 300 Hz.'],
+    ['Quality check', 'Uneven marker spacing reveals a dropout, and that segment is discarded.'] ] },
+  'n-clock': { name: 'Two separate clocks', rows: [
+    ['The issue', 'The receiver times playback and the microphone times recording. Each has its own clock, and the two differ by tens of parts per million.'],
+    ['Size of the effect', 'At 50 parts per million, a 10-second sweep drifts by 0.5 ms and a 4-minute song by about 12 ms.'],
+    ['The fix', 'Markers during calibration; for music, the song itself is correlated against the recording in short windows.'] ] },
+  'b-recv': { name: 'Outlaw RR2160 Mk II receiver', rows: [
+    ['Role', 'Receives digital audio over USB, converts it, and amplifies it for both panels.'],
+    ['Settings', 'Tone off, speaker EQ off, balance centred, and one written-down volume setting per calibration.'] ] },
+  'b-dac': { name: 'USB input and DAC', rows: [
+    ['Role', 'Turns each incoming number into a voltage, timed by the receiver\'s own clock.'],
+    ['Capability', 'Reported as 24-bit, 192 kHz for the original RR2160; assumed the same for the Mk II.'],
+    ['Sample rate', 'Set it to match the microphone, most likely 48 kHz.'] ] },
+  'b-vol': { name: 'Volume control', rows: [
+    ['Role', 'The only analog setting left in the chain.'],
+    ['Rule', 'Pick one position, write it down, and leave it there. A correction is valid only at the setting it was calibrated at.'] ] },
+  'b-amp': { name: 'Power amplifier', rows: [
+    ['Role', 'Multiplies the voltage by a fixed factor and supplies the current the panels need.'],
+    ['Load', 'The LRS+ is a 4-ohm, low-sensitivity speaker, so it draws a lot of power as the level rises.'] ] },
+  'b-spkL': { name: 'Magnepan LRS+, left panel', rows: [
+    ['Role', 'A thin film diaphragm moves the air, radiating from the front and the back.'],
+    ['Why it matters', 'The distortion you want to correct is added here, mainly in the bass at higher volume.'],
+    ['Ratings', '4 ohms, 86 dB at 2.83 V and 500 Hz.'] ] },
+  'b-spkR': { name: 'Magnepan LRS+, right panel', rows: [
+    ['In this test', 'Silent, so it does not leak into the microphone.'],
+    ['Its own measurement', 'Play the test signal on the right channel and move the microphone here. No cables change.'],
+    ['Why measure both', 'The two panels will not be identical, so each gets its own correction.'] ] },
+  'b-mic': { name: 'USB measurement microphone', rows: [
+    ['Role', 'Converts sound pressure to voltage, amplifies it and digitizes it, all inside the microphone body.'],
+    ['Placement', '2 to 5 cm from the middle of the bass section for the distortion model; at the listening seat for room equalization.'],
+    ['Calibration', 'Use one with a per-unit calibration file, for example the miniDSP UMIK-1.'],
+    ['To check', 'Its maximum sound level rating, which sets how loud a close-up test can be before the microphone itself distorts.'] ] },
+  'w-usbout': { name: 'USB playback: laptop to receiver', rows: [
+    ['Signal type', 'Digital samples, left and right.'],
+    ['Quality', 'The numbers arrive exactly as sent. The laptop\'s headphone output is not involved.'],
+    ['Timing', 'The receiver\'s clock sets the true playback rate.'] ] },
+  'w-spkL': { name: 'Speaker level: receiver to left panel', rows: [
+    ['Signal type', 'Several volts and up to several amperes into 4 ohms.'],
+    ['Cable', 'Ordinary speaker wire from the left speaker terminals.'],
+    ['Caution', 'Start at a low volume and raise it gradually.'] ] },
+  'w-spkR': { name: 'Speaker level: receiver to right panel', rows: [
+    ['Signal type', 'Speaker-level power, as on the left.'],
+    ['In this test', 'No signal, because the right channel is sent silence.'] ] },
+  'w-air': { name: 'Sound: left panel to microphone', rows: [
+    ['Signal type', 'A pressure wave in air, travelling 2 to 5 cm.'],
+    ['Delay', 'About 0.06 to 0.15 milliseconds at this distance.'],
+    ['What else gets in', 'Room reflections and background noise join here, which is why the mic is kept close and the room quiet.'] ] },
+  'w-usbin': { name: 'USB recording: microphone to laptop', rows: [
+    ['Signal type', 'Digital samples, one channel.'],
+    ['Timing', 'Timed by the microphone\'s clock, so it arrives at a slightly different rate from playback and with an unknown start offset.'],
+    ['Power', 'The same cable powers the microphone.'] ] }
+};
+
+const steps = [
+  { title: 'Playback builds the calibration schedule',
+    text: 'Marker chirps and test segments alternate, with short gaps between them. The left channel gets the schedule and the right channel gets silence.',
+    on: ['b-play'], show: 'b-play' },
+  { title: 'USB carries the numbers to the receiver',
+    text: 'The samples travel as digital data and arrive exactly as sent.',
+    on: ['b-play', 'w-usbout', 'b-dac'], show: 'w-usbout' },
+  { title: 'The receiver converts numbers to voltage',
+    text: 'Its converter runs on the receiver\'s own clock. This clock, not the laptop, sets the true playback rate.',
+    on: ['b-dac', 'n-clock'], show: 'b-dac' },
+  { title: 'Volume and power amplifier apply a fixed gain',
+    text: 'With tone controls off and the volume at one written-down setting, the amplifier simply scales the signal.',
+    on: ['b-dac', 'b-vol', 'b-amp'], show: 'b-vol' },
+  { title: 'The amplifier drives the left panel',
+    text: 'The waveform is now several volts with real current behind it, enough to move the diaphragm.',
+    on: ['b-amp', 'w-spkL', 'b-spkL'], show: 'w-spkL' },
+  { title: 'The panel turns electricity into sound',
+    text: 'The film moves the air. This is where the speaker adds the distortion you want to measure.',
+    on: ['b-spkL', 'w-air', 'b-mic'], show: 'w-air' },
+  { title: 'The microphone digitizes the sound',
+    text: 'It converts pressure to numbers using its own clock, then sends them to the laptop over the second USB cable.',
+    on: ['b-mic', 'w-usbin', 'n-clock'], show: 'b-mic' },
+  { title: 'Synchronization re-times the recording',
+    text: 'It finds each marker, measures the offset and drift between the two clocks, and resamples the recording to line up with what was played.',
+    on: ['w-usbin', 'b-sync', 'b-play', 'n-clock'], show: 'b-sync' },
+  { title: 'Analysis compares recording and original',
+    text: 'It works out how the chain scaled and delayed each frequency and what distortion it added. The correction model is built from that.',
+    on: ['b-sync', 'b-ana'], show: 'b-ana' },
+  { title: 'Measuring the right panel',
+    text: 'Play the schedule on the right channel and move the microphone to the right panel. No cables change.',
+    on: ['b-play', 'w-usbout', 'b-dac', 'b-vol', 'b-amp', 'w-spkR', 'b-spkR'], show: 'b-spkR' },
+  { title: 'Listening in stereo',
+    text: 'The music is pre-distorted by the correction and played on both channels. The microphone is not needed.',
+    on: ['b-ana', 'b-play', 'w-usbout', 'b-dac', 'b-vol', 'b-amp', 'w-spkL', 'w-spkR', 'b-spkL', 'b-spkR'], show: 'b-ana' }
+];
+
+const svg = document.getElementById('dia');
+const els = Array.from(svg.querySelectorAll('[data-id]'));
+const byId = id => svg.querySelector('[data-id="' + id + '"]');
+let idx = -1, timer = null;
+
+function showDetail(id) {
+  const d = info[id];
+  if (!d) return;
+  els.forEach(e => e.classList.toggle('sel', e.dataset.id === id));
+  document.getElementById('detailName').textContent = d.name;
+  const dl = document.getElementById('detailList');
+  dl.textContent = '';
+  d.rows.forEach(r => {
+    const dt = document.createElement('dt'); dt.textContent = r[0];
+    const dd = document.createElement('dd'); dd.textContent = r[1];
+    dl.append(dt, dd);
+  });
+}
+
+function render() {
+  const count = document.getElementById('stepCount');
+  const title = document.getElementById('stepTitle');
+  const text = document.getElementById('stepText');
+  els.forEach(e => e.classList.remove('on'));
+  if (idx < 0) {
+    svg.classList.remove('tracing');
+    count.textContent = 'Overview';
+    title.textContent = 'All flows are running';
+    text.textContent = 'Press "Next step" to follow one calibration signal around the loop, from the laptop out to the left speaker and back.';
+    return;
+  }
+  const s = steps[idx];
+  svg.classList.add('tracing');
+  s.on.forEach(id => { const e = byId(id); if (e) e.classList.add('on'); });
+  count.textContent = 'Step ' + (idx + 1) + ' of ' + steps.length;
+  title.textContent = s.title;
+  text.textContent = s.text;
+  showDetail(s.show);
+}
+
+function stopPlay() {
+  if (timer) { clearInterval(timer); timer = null; }
+  document.getElementById('play').textContent = 'Play';
+}
+
+document.getElementById('next').addEventListener('click', () => {
+  stopPlay(); idx = (idx + 1) % steps.length; render();
+});
+document.getElementById('prev').addEventListener('click', () => {
+  stopPlay(); idx = idx <= 0 ? steps.length - 1 : idx - 1; render();
+});
+document.getElementById('all').addEventListener('click', () => {
+  stopPlay(); idx = -1; render();
+});
+document.getElementById('play').addEventListener('click', () => {
+  if (timer) { stopPlay(); return; }
+  document.getElementById('play').textContent = 'Pause';
+  idx = (idx + 1) % steps.length; render();
+  timer = setInterval(() => { idx = (idx + 1) % steps.length; render(); }, 4000);
+});
+
+els.forEach(e => {
+  e.addEventListener('click', () => showDetail(e.dataset.id));
+  e.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); showDetail(e.dataset.id); }
+  });
+});
+
+render();
+showDetail('n-clock');
+</script>
+</body>
+</html>

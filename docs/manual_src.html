@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>speakercal user manual</title>
+<style>
+  :root {
+    --bg: #fafaf8; --panel: #ffffff; --text: #1f2328; --muted: #5a636d; --border: #d5d9de;
+    --accent: #0b5cad; --code: #f0f2f4; --note: #eef5fd; --warn: #fff6e0; --warnb: #d9a300;
+    --c-digital: #2563eb; --c-spk: #c2410c; --c-air: #7e22ce; --block: #ffffff; --cont: #f0f1f3;
+    --good: #1a7f37; --amber: #9a6700; --bad: #cf222e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a; --panel: #1d2025; --text: #e6e8eb; --muted: #9aa3ad; --border: #3a4048;
+      --accent: #6cb2ff; --code: #262b31; --note: #1b2a3a; --warn: #33290f; --warnb: #d9a300;
+      --c-digital: #60a5fa; --c-spk: #fb923c; --c-air: #c084fc; --block: #23272d; --cont: #1a1d21;
+      --good: #4ade80; --amber: #f5c451; --bad: #ff7b72;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { display: grid; grid-template-columns: 260px minmax(0, 1fr); max-width: 1320px; margin: 0 auto; }
+  nav { position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto; padding: 24px 16px;
+        border-right: 1px solid var(--border); font-size: 14px; }
+  nav h2 { font-size: 13px; text-transform: none; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  nav ol { list-style: none; margin: 0; padding: 0; counter-reset: sec; }
+  nav li { counter-increment: sec; margin: 2px 0; }
+  nav a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--text); text-decoration: none; }
+  nav a::before { content: counter(sec) ". "; color: var(--muted); }
+  nav a:hover { background: var(--code); }
+  main { padding: 32px 40px 80px; min-width: 0; max-width: 1000px; }
+  @media (max-width: 900px) {
+    .wrap { grid-template-columns: 1fr; }
+    nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+    main { padding: 24px 16px 60px; }
+  }
+  h1 { font-size: 30px; font-weight: 650; margin: 0 0 6px; }
+  h2 { font-size: 22px; font-weight: 650; margin: 48px 0 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; font-weight: 650; margin: 28px 0 8px; }
+  p { margin: 0 0 12px; }
+  .lead { color: var(--muted); font-size: 17px; margin-bottom: 20px; }
+  a { color: var(--accent); }
+  code, kbd { font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 0.9em; background: var(--code);
+              padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto; margin: 0 0 14px; }
+  pre code { background: none; padding: 0; font-size: 13.5px; }
+  table { border-collapse: collapse; width: 100%; margin: 0 0 16px; font-size: 14.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+  th { font-weight: 600; color: var(--muted); font-size: 13px; }
+  .scroll { overflow-x: auto; }
+  figure { margin: 16px 0 22px; }
+  figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 800px) { .pair { grid-template-columns: 1fr; } }
+  .side { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 22px; align-items: start; }
+  @media (max-width: 800px) { .side { grid-template-columns: 1fr; } }
+  .note, .warn { border-radius: 8px; padding: 10px 14px; margin: 0 0 16px; font-size: 15px; }
+  .note { background: var(--note); border: 1px solid var(--border); }
+  .warn { background: var(--warn); border: 1px solid var(--warnb); }
+  .tour { position: relative; }
+  .tour b { position: absolute; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 50%;
+            background: #ff3d7f; color: #fff; font: 700 13px/24px system-ui, sans-serif; text-align: center;
+            box-shadow: 0 0 0 2px #fff; }
+  ol.keyed { padding-left: 22px; }
+  ol.keyed li { margin-bottom: 4px; }
+  .ok { color: var(--good); font-weight: 600; } .amber { color: var(--amber); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; }
+  .sw { display: inline-block; width: 22px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+  svg text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .d-t { fill: var(--text); font-size: 14px; font-weight: 600; }
+  .d-s { fill: var(--muted); font-size: 12px; }
+  .d-cont { fill: var(--cont); stroke: var(--border); }
+  .d-block { fill: var(--block); stroke: var(--border); }
+  .d-dig { stroke: var(--c-digital); } .d-spk { stroke: var(--c-spk); } .d-air { stroke: var(--c-air); }
+  .d-ldig { fill: var(--c-digital); } .d-lspk { fill: var(--c-spk); } .d-lair { fill: var(--c-air); }
+  .d-l { font-size: 12px; font-weight: 600; }
+  .d-n { stroke: var(--muted); }
+  @media print { nav { display: none; } .wrap { display: block; } h2 { break-after: avoid; } figure { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav aria-label="Contents">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#hardware">Hardware setup and data flow</a></li>
+    <li><a href="#start">Starting the software</a></li>
+    <li><a href="#tour">Front panel tour</a></li>
+    <li><a href="#controls">Controls</a></li>
+    <li><a href="#running">Running a measurement</a></li>
+    <li><a href="#plots">Reading the plots</a></li>
+    <li><a href="#readouts">Measurement readouts</a></li>
+    <li><a href="#examples">Worked examples</a></li>
+    <li><a href="#theory">How it works</a></li>
+    <li><a href="#cli">Command line</a></li>
+    <li><a href="#files">Files and captures</a></li>
+    <li><a href="#accept">Checking a new microphone</a></li>
+    <li><a href="#trouble">Troubleshooting</a></li>
+    <li><a href="#music">Music run mode</a></li>
+    <li><a href="#limits">Current limits</a></li>
+  </ol>
+</nav>
+
+<main>
+<h1>speakercal user manual</h1>
+<p class="lead">Loudspeaker measurement and correction with a USB microphone and no shared clock: clock synchronization, comparison of a played song with its recording, analysis of what differs, and a linear correction, behind an oscilloscope-style front panel.</p>
+<div class="scroll"><table>
+  <tr><th>To do this</th><th>Use</th><th>Read</th></tr>
+  <tr><td>Check that a microphone's clock is good enough to measure with</td><td>Clock synchronization mode</td><td>Sections 4 to 9, and 13</td></tr>
+  <tr><td>Play a song and see how closely the recording follows it</td><td>Music run mode</td><td><a href="#music-run">Making a music run</a></td></tr>
+  <tr><td>Find out how much of the difference is room, noise or possible distortion</td><td>Music run mode, two passes</td><td><a href="#music-split">Splitting the residual</a></td></tr>
+  <tr><td>Flatten the frequency response and write a corrected copy of a song</td><td>Music run mode, Correction group</td><td><a href="#music-correct">Applying a correction</a></td></tr>
+</table></div>
+
+<h2 id="overview">1. Overview</h2>
+<p>The measurement chain has no audio interface and no shared clock. The laptop sends audio to a playback device, and a USB microphone records the result. Those two devices each count time with their own oscillator, so every recording has two unknowns:</p>
+<ul>
+  <li><b>A start offset.</b> The delay between "play" and "record" differs from run to run.</li>
+  <li><b>A rate error.</b> The two clocks differ by tens of parts per million (ppm), so the recording slowly slides against the signal that was played.</li>
+</ul>
+<p>This software measures both and removes them. It plays a schedule of marker chirps and tone segments, finds the markers in the recording, fits the relationship between the two clocks, and resamples the recording onto the playback timebase. After that, the recording and the original signal can be compared sample for sample, which every later stage (frequency response, distortion measurement, model fitting) depends on.</p>
+<p>The front panel shows the result the way a test instrument would: two channels against time, cursors, a spectrum, and a set of numeric readouts with pass and fail colours.</p>
+
+<h2 id="hardware">2. Hardware setup and data flow</h2>
+<figure>
+<svg viewBox="0 0 900 480" role="img" aria-labelledby="hwT hwD" style="width:100%;height:auto">
+  <title id="hwT">Hardware setup and data flow</title>
+  <desc id="hwD">The laptop sends digital samples over USB to the receiver, whose converter runs on clock 1. The receiver's amplifier drives the speaker panel. A USB measurement microphone, running on clock 2, records the sound and returns digital samples to the laptop over a second USB cable.</desc>
+  <defs>
+    <marker id="a-dig" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M2 1L8 5L2 9" fill="none" class="d-dig" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <marker id="a-spk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M2 1L8 5L2 9" fill="none" class="d-spk" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <marker id="a-air" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M2 1L8 5L2 9" fill="none" class="d-air" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <marker id="a-n" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M2 1L8 5L2 9" fill="none" class="d-n" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
+  </defs>
+
+  <rect class="d-cont" x="20" y="20" width="310" height="232" rx="12"/>
+  <text class="d-t" x="175" y="44" text-anchor="middle">Laptop running speakercal</text>
+  <rect class="d-block" x="40" y="58" width="270" height="48" rx="8"/>
+  <text class="d-t" x="175" y="79" text-anchor="middle">Front panel and analysis</text>
+  <text class="d-s" x="175" y="96" text-anchor="middle">traces, readouts, saved captures</text>
+  <rect class="d-block" x="40" y="124" width="270" height="48" rx="8"/>
+  <text class="d-t" x="175" y="145" text-anchor="middle">Playback</text>
+  <text class="d-s" x="175" y="162" text-anchor="middle">marker chirps and tone segments</text>
+  <rect class="d-block" x="40" y="190" width="270" height="48" rx="8"/>
+  <text class="d-t" x="175" y="211" text-anchor="middle">Synchronization</text>
+  <text class="d-s" x="175" y="228" text-anchor="middle">finds markers, fits clocks, re-times</text>
+  <line class="d-n" x1="175" y1="106" x2="175" y2="120" stroke-width="1.5" marker-end="url(#a-n)"/>
+  <line class="d-n" x1="175" y1="172" x2="175" y2="186" stroke-width="1.5" marker-end="url(#a-n)"/>
+  <path class="d-n" d="M40 214 L30 214 L30 82 L36 82" fill="none" stroke-width="1.5" marker-end="url(#a-n)"/>
+
+  <rect class="d-cont" x="570" y="20" width="310" height="232" rx="12"/>
+  <text class="d-t" x="725" y="44" text-anchor="middle">Receiver (Outlaw RR2160 Mk II)</text>
+  <rect class="d-block" x="590" y="58" width="270" height="48" rx="8"/>
+  <text class="d-t" x="725" y="79" text-anchor="middle">USB input and DAC</text>
+  <text class="d-s" x="725" y="96" text-anchor="middle">timed by clock 1</text>
+  <rect class="d-block" x="590" y="124" width="270" height="48" rx="8"/>
+  <text class="d-t" x="725" y="145" text-anchor="middle">Volume, one fixed setting</text>
+  <text class="d-s" x="725" y="162" text-anchor="middle">tone off, speaker EQ off</text>
+  <rect class="d-block" x="590" y="190" width="270" height="48" rx="8"/>
+  <text class="d-t" x="725" y="211" text-anchor="middle">Power amplifier</text>
+  <text class="d-s" x="725" y="228" text-anchor="middle">left and right</text>
+  <line class="d-n" x1="725" y1="106" x2="725" y2="120" stroke-width="1.5" marker-end="url(#a-n)"/>
+  <line class="d-n" x1="725" y1="172" x2="725" y2="186" stroke-width="1.5" marker-end="url(#a-n)"/>
+
+  <rect class="d-block" x="600" y="360" width="250" height="76" rx="10"/>
+  <text class="d-t" x="725" y="393" text-anchor="middle">Speaker panel under test</text>
+  <text class="d-s" x="725" y="413" text-anchor="middle">Magnepan LRS+, one side at a time</text>
+
+  <rect class="d-block" x="150" y="360" width="290" height="76" rx="10"/>
+  <text class="d-t" x="295" y="393" text-anchor="middle">USB measurement microphone</text>
+  <text class="d-s" x="295" y="413" text-anchor="middle">miniDSP UMIK-1, timed by clock 2</text>
+
+  <path class="d-dig" d="M310 148 L450 148 L450 82 L584 82" fill="none" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round" marker-end="url(#a-dig)"/>
+  <text class="d-l d-ldig" x="450" y="70" text-anchor="middle">USB playback (digital)</text>
+
+  <line class="d-spk" x1="725" y1="238" x2="725" y2="354" stroke-width="4.5" stroke-dasharray="16 6" marker-end="url(#a-spk)"/>
+  <text class="d-l d-lspk" x="738" y="306">Speaker level</text>
+
+  <path class="d-air" d="M596 398 q-5 -15 -10 0 t-10 0 t-10 0 t-10 0 t-10 0 t-10 0 t-10 0 t-10 0 t-10 0 t-10 0 t-10 0 t-10 0 t-10 0 L448 398" fill="none" stroke-width="2.5" marker-end="url(#a-air)"/>
+  <text class="d-l d-lair" x="520" y="372" text-anchor="middle">Sound</text>
+
+  <line class="d-dig" x1="250" y1="360" x2="250" y2="246" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round" marker-end="url(#a-dig)"/>
+  <text class="d-l d-ldig" x="262" y="310">USB recording (digital)</text>
+
+  <text class="d-s" x="20" y="470">Dotted blue: digital samples.  Dashed orange: amplified audio.  Purple wave: sound in air.  Grey: inside one device.</text>
+</svg>
+<figcaption>Target setup. Clock 1 (receiver) sets the true playback rate and clock 2 (microphone) sets the true recording rate. They are independent, which is the problem this software solves.</figcaption>
+</figure>
+
+<h3>What travels on each link</h3>
+<div class="scroll"><table>
+  <tr><th>Link</th><th>Signal</th><th>Notes</th></tr>
+  <tr><td>Laptop to receiver</td><td>Digital samples over USB</td><td>Arrive exactly as sent. Opened in exclusive mode so the operating system does not resample or process them.</td></tr>
+  <tr><td>Receiver to speaker</td><td>Amplified audio</td><td>Fixed gain as long as the volume control is not touched.</td></tr>
+  <tr><td>Speaker to microphone</td><td>Sound pressure</td><td>The microphone sits 2 to 5 cm from the panel for distortion work, or at the listening seat for room measurements.</td></tr>
+  <tr><td>Microphone to laptop</td><td>Digital samples over USB</td><td>Timed by the microphone's own clock.</td></tr>
+</table></div>
+
+<h3>Setup used during development</h3>
+<p>Until the measurement microphone arrives, the same software runs with stand-ins. Nothing in the software changes except the device selection.</p>
+<div class="scroll"><table>
+  <tr><th>Role</th><th>Target setup</th><th>Development setup</th></tr>
+  <tr><td>Playback device (clock 1)</td><td>Receiver's USB input</td><td>Laptop speakers (Realtek audio)</td></tr>
+  <tr><td>Sound source</td><td>Magnepan LRS+ panel</td><td>Laptop speakers</td></tr>
+  <tr><td>Recording device (clock 2)</td><td>miniDSP UMIK-1</td><td>fifine USB microphone, or the laptop's built-in microphone</td></tr>
+</table></div>
+<div class="note">The laptop's built-in microphone shares a clock with its speakers. That makes it a useful reference: it shows what the software reports when there is essentially no clock difference to correct.</div>
+
+<h2 id="start">3. Starting the software</h2>
+<p>The project folder contains its own Python environment in <code>.venv</code>. From a PowerShell window in the project folder:</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.scope_ui</code></pre>
+<p>To open it without a console window, use <code>pythonw.exe</code> in place of <code>python.exe</code>. To open a saved capture directly:</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.scope_ui --load "captures\sync_20261219_104024.npz"</code></pre>
+<div class="scroll"><table>
+  <tr><th>Option</th><th>Meaning</th></tr>
+  <tr><td><code>--mode clock</code> or <code>--mode music</code></td><td>The mode to start in. Without it the program starts in clock synchronization mode.</td></tr>
+  <tr><td><code>--load FILE</code></td><td>Open a saved capture. The mode follows the file. A long music capture takes a while to appear, because it is analysed again as it loads.</td></tr>
+  <tr><td><code>--lower coherence</code> or <code>--lower sweep</code></td><td>Music run mode: what the lower-left plot shows at start. <code>sweep</code> is the residual against model length.</td></tr>
+  <tr><td><code>--size W H</code></td><td>Window size. Without it the window is fitted to the screen.</td></tr>
+  <tr><td><code>--screenshot FILE</code></td><td>Render the window to a PNG file and exit.</td></tr>
+</table></div>
+<h3>Before the first acquisition</h3>
+<ul>
+  <li><b>Set the system volume to a moderate level.</b> The stimulus is played at the levels shown in the Stimulus group, relative to digital full scale.</li>
+  <li><b>Turn off microphone processing.</b> Automatic gain, noise suppression and "enhancements" change the signal in ways the analysis would misread.</li>
+  <li><b>Keep the room quiet and the microphone still</b> for the roughly 12 seconds a default run takes.</li>
+</ul>
+
+<h2 id="tour">4. Front panel tour</h2>
+<figure>
+  <div class="tour">
+    <img src="images/full_fifine.png" alt="The complete front panel showing a real capture">
+    <b style="left:22.3%;top:2.7%">1</b>
+    <b style="left:22.3%;top:12.4%">2</b>
+    <b style="left:22.3%;top:33.3%">3</b>
+    <b style="left:22.3%;top:63.6%">4</b>
+    <b style="left:22.3%;top:83.5%">5</b>
+    <b style="left:12.8%;top:97.6%">6</b>
+    <b style="left:76.8%;top:6.6%">7</b>
+    <b style="left:50%;top:44.1%">8</b>
+    <b style="left:76.8%;top:44.1%">9</b>
+    <b style="left:50%;top:73.5%">10</b>
+    <b style="left:76.8%;top:73.5%">11</b>
+    <b style="left:98.7%;top:2.7%">12</b>
+    <b style="left:98.7%;top:23.8%">13</b>
+    <b style="left:98.7%;top:37.4%">14</b>
+    <b style="left:98.7%;top:53.6%">15</b>
+    <b style="left:98.7%;top:69.7%">16</b>
+  </div>
+  <figcaption>The front panel in clock synchronization mode after a real acquisition: laptop speakers recorded by the fifine USB microphone.</figcaption>
+</figure>
+<ol class="keyed">
+  <li><b>Mode.</b> Clock synchronization (this section) or Music run (section 15). The Devices group is shared; everything below it, the plots and the readouts change with the mode.</li>
+  <li><b>Devices.</b> Output device, output channel, input device, and exclusive mode.</li>
+  <li><b>Stimulus.</b> Sample rate, number and spacing of markers, tone frequency and levels.</li>
+  <li><b>Acquire.</b> SINGLE plays and records. Simulated chain needs no hardware. Load capture reopens a saved run.</li>
+  <li><b>Display.</b> Which version of the recording CH2 shows, and whether CH2 is scaled to match CH1.</li>
+  <li><b>Status line.</b> Progress, the name of the saved file, or an error message in red.</li>
+  <li><b>Main traces.</b> CH1 (yellow) is the signal that was played. CH2 (cyan) is the recording after re-timing. Cursors A and B sit on this plot.</li>
+  <li><b>Marker timing residual.</b> How far each marker landed from the fitted clock line, in microseconds.</li>
+  <li><b>Tone phase against time.</b> The phase of the test tone in each segment. Uncorrected drift appears as a ramp.</li>
+  <li><b>Marker overlay.</b> Every received marker drawn on top of the others, like persistence on a scope. Horizontal spread is timing jitter.</li>
+  <li><b>Spectrum.</b> The first tone segment of CH2 in dBFS on a logarithmic frequency axis.</li>
+  <li><b>Clock readouts.</b> Drift, start offset, residual, discontinuities, markers found, marker signal-to-noise ratio.</li>
+  <li><b>Tone phase span.</b> Peak-to-peak phase change of the test tone over the run, computed three ways: with only the start offset removed (no drift correction), with the linear clock fit, and with the piecewise map through the markers. These are the same three options as the Display selector, described in section 5, and the three traces in the tone phase plot.</li>
+  <li><b>Levels.</b> Recording peak, noise floor, tone level, and a clipping flag.</li>
+  <li><b>Streams.</b> Sample rates, exclusive or shared mode, overrun and underrun counts, and the data source.</li>
+  <li><b>Cursors.</b> Positions of A and B, their difference &Delta;t, and 1/&Delta;t.</li>
+</ol>
+
+<h2 id="controls">5. Controls</h2>
+<div class="side">
+  <figure style="margin-top:0"><img src="images/panel_controls.png" alt="The control panel on the left of the window"><figcaption>Control panel.</figcaption></figure>
+  <div>
+    <h3 style="margin-top:0">Devices</h3>
+    <div class="scroll"><table>
+      <tr><th>Control</th><th>Meaning</th></tr>
+      <tr><td>Output</td><td>Playback device. Defaults to the Realtek speakers if present.</td></tr>
+      <tr><td>Channel</td><td>Which output channel carries the stimulus. The other channel is sent silence, so only one speaker plays.</td></tr>
+      <tr><td>Input</td><td>Recording device. Defaults to the fifine microphone if present. It is recorded at its own default sample rate.</td></tr>
+      <tr><td>WASAPI exclusive</td><td>Opens both devices directly, bypassing the Windows mixer, its resampler and enhancement software. If a device refuses exclusive mode the run stops with a message and nothing is played; the software does not switch to shared mode by itself. Untick the box to use shared mode, which sends the signal through the Windows mixer and its sample-rate converter. Shared mode is shown in amber under Streams.</td></tr>
+    </table></div>
+    <h3>Stimulus</h3>
+    <div class="scroll"><table>
+      <tr><th>Control</th><th>Range</th><th>Meaning</th></tr>
+      <tr><td>Sample rate</td><td>48000, 44100, 96000</td><td>Playback rate. The recording rate may differ; the software handles the ratio.</td></tr>
+      <tr><td>Markers</td><td>3 to 600</td><td>Number of marker chirps. More markers give a longer run and a better drift estimate.</td></tr>
+      <tr><td>Marker spacing</td><td>0.6 to 10 s</td><td>Nominal time between marker starts. Each marker is then moved later by its own amount, up to 40 ms, so that no two sit at the same point of the audio buffer rhythm (see Stream integrity in section 8). Shorter spacing follows faster clock wander. Below about 0.85 s the tone segments are too short for the tone measurements, and the verdict then rests on the markers alone.</td></tr>
+      <tr><td>Tone</td><td>50 to 10000 Hz</td><td>Frequency of the tone played between markers. The default is 997 Hz: unlike 1 kHz it does not repeat in step with any audio buffer, so a repeated buffer cannot hide in it.</td></tr>
+      <tr><td>Tone level</td><td>&minus;60 to &minus;3 dBFS</td><td>Peak level of the tone.</td></tr>
+      <tr><td>Marker level</td><td>&minus;60 to &minus;3 dBFS</td><td>Peak level of the marker chirps.</td></tr>
+    </table></div>
+  </div>
+</div>
+<h3>Acquire</h3>
+<div class="scroll"><table>
+  <tr><th>Button</th><th>What it does</th></tr>
+  <tr><td>SINGLE (play and record)</td><td>One acquisition, like a scope's single trigger. Starts recording, waits 0.5 s, checks that the input is not digital silence (and stops if it is), plays the schedule, records 0.8 s more, analyses, and saves the raw recording to the <code>captures</code> folder.</td></tr>
+  <tr><td>Simulated chain</td><td>Passes the schedule through a software model of a speaker and room with an independent clock. The box beside it sets the simulated drift from &minus;500 to +500 ppm. Nothing is played.</td></tr>
+  <tr><td>Load capture...</td><td>Opens a saved <code>.npz</code> capture and analyses it again.</td></tr>
+</table></div>
+<h3>Display</h3>
+<div class="scroll"><table>
+  <tr><th>Setting</th><th>CH2 shows</th></tr>
+  <tr><td>CH2: linear clock fit</td><td>The recording re-timed with one fitted rate and offset. This is the normal view.</td></tr>
+  <tr><td>CH2: piecewise through markers</td><td>The recording re-timed with a straight-line time map between each pair of neighbouring markers. Follows clock wander that is slower than the marker spacing.</td></tr>
+  <tr><td>CH2: offset only (no drift fix)</td><td>The recording lined up on the first marker and otherwise left at its nominal rate. Shows what an uncorrected recording looks like.</td></tr>
+  <tr><td>Auto-scale CH2 to CH1</td><td>Multiplies CH2 so its peak matches CH1. The factor is shown in the plot title as a ratio and in dB. Turn it off to see true recorded levels.</td></tr>
+</table></div>
+<h3>Window size</h3>
+<p>The window opens sized to fit the screen. If it is too short to show every control, the left and right panels scroll, and the controls keep their full height. The status line at the lower left stays visible. A device name that is too long for its box is shortened there and shown in full in the drop-down list.</p>
+
+<h3>Mouse actions on any plot</h3>
+<div class="scroll"><table>
+  <tr><th>Action</th><th>Effect</th></tr>
+  <tr><td>Wheel</td><td>Zoom both axes about the pointer. Over an axis, zoom that axis only.</td></tr>
+  <tr><td>Left-drag</td><td>Pan.</td></tr>
+  <tr><td>Right-drag</td><td>Scale: horizontal movement scales time, vertical movement scales amplitude.</td></tr>
+  <tr><td>Right-click</td><td>Menu with View All, axis options and export.</td></tr>
+  <tr><td>Small "A" at the lower left of a plot</td><td>Return to automatic scaling.</td></tr>
+  <tr><td>Drag cursor A or B</td><td>Move a cursor on the main trace plot.</td></tr>
+</table></div>
+
+<h2 id="running">6. Running a measurement</h2>
+<h3>A first run with no hardware</h3>
+<ol>
+  <li>Set the drift box beside <b>Simulated chain</b> to a value such as 35 ppm.</li>
+  <li>Press <b>Simulated chain</b>.</li>
+  <li>Check that <b>Drift</b> on the right reads the value you set, and that <b>Residual</b> is green.</li>
+</ol>
+<h3>A real acquisition</h3>
+<ol>
+  <li>Choose the <b>Output</b>, <b>Channel</b> and <b>Input</b>.</li>
+  <li>Leave the stimulus at its defaults for a first run: 12 markers at 1 s spacing, a 997 Hz tone.</li>
+  <li>Press <b>SINGLE</b>. The status line shows ACQUIRING and the buttons are disabled for the duration of the run, about 12 seconds with the defaults.</li>
+  <li>When the status line shows <span class="ok">Done</span> and a file name, read the Clock group first, then the Streams group.</li>
+</ol>
+<h3>What to check after each run</h3>
+<div class="scroll"><table>
+  <tr><th>Readout</th><th>You want</th><th>If not</th></tr>
+  <tr><td>Markers found</td><td>All of them</td><td>Raise the marker level or the volume, or move the microphone closer.</td></tr>
+  <tr><td>CH2 peak</td><td>Between about &minus;20 and &minus;6 dBFS</td><td>Below &minus;20 dBFS the recording is giving up signal-to-noise ratio: raise the playback volume or the microphone gain, or move the microphone closer. Above &minus;6 dBFS there is little margin before clipping: lower one of them.</td></tr>
+  <tr><td>Clipping</td><td>none</td><td>Lower the volume or the microphone gain and repeat. A clipped run is not usable.</td></tr>
+  <tr><td>Over / underruns</td><td>0 / 0</td><td>Close other audio programs and repeat.</td></tr>
+  <tr><td>Discontinuities</td><td>0</td><td>Samples were dropped or inserted. Repeat the run; see the dropout example below.</td></tr>
+  <tr><td>Audio intact</td><td>PASS in green</td><td>The playback stream is losing or repeating audio. Nothing measured through it can be trusted, however good the timing figures look. See Stream integrity in section 8.</td></tr>
+  <tr><td>Mode out / in</td><td>exclusive / exclusive</td><td>Shared appears only if WASAPI exclusive was unticked. In shared mode the signal passes through the Windows mixer.</td></tr>
+  <tr><td>Residual rms</td><td>Green, under 5 &micro;s</td><td>The recording device's clock is jittering. See section 13.</td></tr>
+</table></div>
+
+<h2 id="plots">7. Reading the plots</h2>
+<h3>Main traces</h3>
+<figure><img src="images/wave_fifine.png" alt="Main trace plot showing the whole run"><figcaption>The whole run. The tall narrow bursts are marker chirps; the blocks between them are tone segments. Thin grey vertical lines mark where each marker starts.</figcaption></figure>
+<p>The time axis is the playback clock. CH2 has been resampled onto it, so a feature of CH1 and the microphone's response to it sit at the same time. CH2 is not expected to overlay CH1 exactly: the speaker, the air path and the microphone change the amplitude and phase at each frequency. What matters is that this relationship stays the same from the first marker to the last.</p>
+<div class="pair">
+  <figure><img src="images/wave_zoom_offset.png" alt="Zoomed view of the last marker with offset-only alignment"><figcaption>Last marker, <b>offset only</b>. The recording was aligned at the first marker and has drifted since.</figcaption></figure>
+  <figure><img src="images/wave_zoom_linear.png" alt="Zoomed view of the last marker with the linear clock fit"><figcaption>Same instant, <b>linear clock fit</b>. CH2 has moved by the accumulated drift, about 0.34 ms after 11 s at &minus;31 ppm.</figcaption></figure>
+</div>
+<h3>Cursors</h3>
+<figure><img src="images/full_zoom_cursors.png" alt="Front panel zoomed in with cursors one millisecond apart"><figcaption>Cursors A and B placed 1 ms apart on a zoomed view. The Cursors group reads &Delta;t = 1000 &micro;s and 1/&Delta;t = 1000 Hz.</figcaption></figure>
+<p>Drag a cursor by its dashed line. The readouts update as it moves. Placing A and B on neighbouring peaks gives the period and frequency of whatever is on screen; placing them on a CH1 feature and the matching CH2 feature gives the delay through the chain at that frequency.</p>
+
+<h3>Marker timing residual</h3>
+<div class="pair">
+  <figure><img src="images/res_builtin.png" alt="Residual plot for the built-in microphone"><figcaption>Laptop's built-in microphone: all markers within &plusmn;0.3 &micro;s of the fitted line.</figcaption></figure>
+  <figure><img src="images/res_fifine.png" alt="Residual plot for the fifine microphone"><figcaption>fifine USB microphone, first session: markers scattered by up to &plusmn;48 &micro;s.</figcaption></figure>
+</div>
+<p>Each point is one marker. The vertical axis is the difference between where the marker was found and where the fitted clock says it should be. A good recording device gives points that hug zero. A curve means the drift is changing during the run. Scatter means jitter. A red band between two markers means a discontinuity was detected there.</p>
+
+<h3>Tone phase against time</h3>
+<div class="pair">
+  <figure><img src="images/ph_sim.png" alt="Tone phase plot for the simulated chain"><figcaption>Simulated +35 ppm. The grey "offset only" trace ramps at 12.6&deg; per second; both corrected traces are flat.</figcaption></figure>
+  <figure><img src="images/ph_fifine.png" alt="Tone phase plot for the fifine microphone"><figcaption>fifine microphone, first session. Correction removes the ramp but about 30&deg; of wander is left, because the timing jitters faster than the markers can follow.</figcaption></figure>
+</div>
+<p>The tone is phase-continuous across the whole schedule, so its measured phase in each segment is an independent check on timing. An uncorrected rate error of <i>d</i> ppm turns the phase of a tone at frequency <i>f</i> by</p>
+<pre><code>360 &times; f &times; d &times; 10^-6   degrees per second</code></pre>
+<p>which for 1 kHz and 35 ppm is 12.6&deg; per second. This plot does not use the markers at all, so agreement between it and the residual plot shows the timing errors are real and not an artefact of marker detection.</p>
+
+<h3 id="three">The three re-timing methods</h3>
+<p>The three traces, the three values under <b>Tone phase span</b>, and the three options of the <b>Display</b> selector are the same three ways of placing the recording on the playback timebase.</p>
+<div class="scroll"><table>
+  <tr><th>Method</th><th>How the recording is placed in time</th><th>What it corrects</th></tr>
+  <tr><td>Offset only</td><td>Shifted so the first marker lines up, then left at its nominal sample rate</td><td>The start delay only. Any clock drift remains. This is the baseline, not a correction.</td></tr>
+  <tr><td>Linear fit</td><td>One straight line through all the markers: t_rec = a + b &times; t_play</td><td>Start delay and a constant drift rate. Uses every marker, so marker noise averages out. The normal method.</td></tr>
+  <tr><td>Piecewise</td><td>A separate straight segment between each pair of neighbouring markers</td><td>Start delay and drift that changes during the run, provided it changes more slowly than the marker spacing. It also follows any noise in individual marker positions, and it is wrong inside an interval with dropped samples.</td></tr>
+</table></div>
+
+<h3>Using the three values together</h3>
+<div class="scroll"><table>
+  <tr><th>Offset only</th><th>Linear fit</th><th>Piecewise</th><th>What it means</th></tr>
+  <tr><td>Large</td><td>Small</td><td>Small</td><td>There was drift and it was corrected. The usual result with two independent clocks.</td></tr>
+  <tr><td>Small</td><td>Small</td><td>Small</td><td>There was almost no drift to correct. The two devices are effectively on the same clock.</td></tr>
+  <tr><td>Large</td><td>Large</td><td>Small</td><td>The drift rate changed during the run. Use the piecewise method, and consider closer marker spacing.</td></tr>
+  <tr><td>Any</td><td>Large</td><td>Large</td><td>Either the timing jitters faster than the markers can follow, or the phase change is acoustic and not a timing error. Check the marker residual to tell which.</td></tr>
+</table></div>
+<p>To separate the last two possibilities, compare with the marker timing residual. A phase change of &phi; degrees at frequency <i>f</i> corresponds to a time shift of &phi; / (360 &times; <i>f</i>). If the markers moved by a similar amount, the timing really changed. If the markers stayed far tighter than that, the clocks are fine and the tone phase is responding to the sound path: at 1 kHz, 1&deg; is about 3 &micro;s, or roughly 1 mm of path length, which warm air from a fan or a shifting reflection can produce. A single tone is much more sensitive to this than the wideband markers.</p>
+
+<h3>Marker overlay</h3>
+<div class="pair">
+  <figure><img src="images/eye_builtin.png" alt="Marker overlay for the built-in microphone"><figcaption>Built-in microphone: twelve markers lie on top of each other.</figcaption></figure>
+  <figure><img src="images/eye_fifine.png" alt="Marker overlay for the fifine microphone"><figcaption>fifine microphone, first session: the same twelve markers spread sideways by tens of microseconds.</figcaption></figure>
+</div>
+<p>The centre 0.8 ms of every received marker, after the linear clock fit, interpolated 16 times for display. It is the equivalent of infinite persistence on a scope triggered by the fitted clock. Horizontal spread is timing jitter; vertical spread would be level instability. A marker whose residual is more than three times the rms is drawn in red.</p>
+
+<h3>Spectrum</h3>
+<figure style="max-width:560px"><img src="images/fft_fifine.png" alt="Spectrum of the first tone segment"><figcaption>Spectrum of the first tone segment, Hann window, in dBFS.</figcaption></figure>
+<p>The tall line is the test tone. Lines at its multiples are harmonic distortion from the speaker and microphone together. Low-frequency lines are usually mains hum, fans or room noise. The broad floor is the noise of the microphone and room. This view is a quick health check; calibrated distortion measurement is a later module.</p>
+
+<h2 id="readouts">8. Measurement readouts</h2>
+<div class="side">
+  <figure style="margin-top:0"><img src="images/panel_measure.png" alt="The measurement panel on the right of the window"><figcaption>Measurement panel.</figcaption></figure>
+  <div class="scroll"><table>
+    <tr><th>Readout</th><th>Meaning</th><th>Colour rule</th></tr>
+    <tr><td>Drift (rec vs play)</td><td>(b &minus; 1) &times; 10<sup>6</sup>, where b is recording seconds per playback second. Positive means the recording clock runs fast relative to the playback clock.</td><td></td></tr>
+    <tr><td>Start offset</td><td>Recording time at which playback time zero occurs. It includes the 0.5 s pre-roll, both device latencies and the acoustic delay.</td><td></td></tr>
+    <tr><td>Residual rms / pk</td><td>Scatter of the markers about the fitted clock.</td><td><span class="ok">green</span> under 5 &micro;s, <span class="amber">amber</span> under 20 &micro;s, <span class="bad">red</span> above</td></tr>
+    <tr><td>Discontinuities</td><td>Number of marker intervals whose length is off by more than the threshold.</td><td><span class="ok">green</span> if 0, else <span class="bad">red</span></td></tr>
+    <tr><td>Markers found</td><td>Markers whose matched-filter peak is at least 14 dB above the median envelope.</td><td><span class="ok">green</span> if all found</td></tr>
+    <tr><td>Marker SNR min / med</td><td>Matched-filter peak over the median envelope, in dB.</td><td></td></tr>
+    <tr><td>Audio intact</td><td>The verdict of the stream integrity test: whether the audio that was sent arrived intact. It uses the medians of the next two readouts, so one marker or one tone segment disturbed by a noise in the room does not fail a run.</td><td><span class="ok">PASS</span> or <span class="bad">FAIL</span></td></tr>
+    <tr><td>Marker match min / med</td><td>How closely each recorded marker resembles the others, where 1 is identical. Every marker passes through the same speaker and room, so intact markers match. PASS needs a median of 0.90 or more.</td><td><span class="ok">green</span>; <span class="amber">amber</span> if only the minimum is low; <span class="bad">red</span> if the median is low</td></tr>
+    <tr><td>Tone jumps med / max</td><td>Change of the tone's amplitude and phase between steps 10 ms apart, in percent of the tone, measured after the first 0.25 s of each segment. An intact stream changes smoothly. PASS needs a median of 10% or less.</td><td><span class="ok">green</span> or <span class="bad">red</span></td></tr>
+    <tr><td>Tone wobble, max (room)</td><td>Total variation of the tone within a segment, slow changes included. This is not a stream fault. A steady tone drifts in level and phase when a person or object moves in the room.</td><td><span class="amber">amber</span> above 10%: something was probably moving</td></tr>
+    <tr><td>Tone phase span</td><td>Peak-to-peak tone phase over the run for offset only, linear fit and piecewise.</td><td></td></tr>
+    <tr><td>CH2 peak</td><td>Largest sample in the raw recording, dBFS. As a rule of thumb it should sit between about &minus;20 and &minus;6 dBFS: high enough to be well above the noise, low enough to leave margin before clipping. The readout is not colour-coded for this.</td><td></td></tr>
+    <tr><td>CH2 noise floor</td><td>The rms level of the recording before the first marker, dBFS.</td><td></td></tr>
+    <tr><td>CH2 tone level</td><td>Median amplitude of the tone segments, dBFS.</td><td></td></tr>
+    <tr><td>Clipping</td><td>Set when the peak reaches 0.999 of full scale.</td><td><span class="bad">red</span> when clipped</td></tr>
+    <tr><td>fs play / rec</td><td>Nominal sample rates of the two devices.</td><td></td></tr>
+    <tr><td>Mode out / in</td><td>exclusive or shared, per stream.</td><td><span class="amber">amber</span> if either is shared</td></tr>
+    <tr><td>Over / underruns</td><td>Input overflows and output underflows reported by the audio driver.</td><td><span class="ok">green</span> if both 0</td></tr>
+    <tr><td>Source</td><td>hardware, simulation, or "(file)" for a loaded capture.</td><td></td></tr>
+  </table></div>
+</div>
+
+<h2 id="examples">9. Worked examples</h2>
+<h3>Simulated chain at +35 ppm</h3>
+<figure><img src="images/full_sim.png" alt="Front panel showing a simulated run"><figcaption>The simulator returns exactly the drift that was set, with a residual of 0.01 &micro;s. This is the reference for a correct result.</figcaption></figure>
+<h3>Devices that share a clock</h3>
+<figure><img src="images/full_builtin.png" alt="Front panel showing the built-in microphone capture"><figcaption>Laptop speakers recorded by the laptop's own microphone: drift &minus;0.02 ppm, residual 0.13 &micro;s rms. This shows the precision of the method on real hardware and a real acoustic path.</figcaption></figure>
+<h3>A recording device with a jittery clock</h3>
+<p>The first figure in section 4 is this case. In its first session the fifine microphone gave a drift of &minus;31 ppm on one run and &minus;21 ppm on the next, with a residual of 24 to 34 &micro;s rms. The marker overlay spreads sideways and the tone phase wanders by about 30&deg; even after correction. The piecewise method barely improves on the linear fit, which says the jitter is faster than the 1 s marker spacing. A recording in this state is fine for developing software but not for measurements that depend on phase.</p>
+<div class="warn"><b>The same microphone can behave differently from one session to the next.</b> Later the same day, after the microphone had been reconnected to the same USB port, three runs gave a drift of +0.01 to +0.03 ppm and a residual of 0.06 to 0.10 &micro;s rms, as good as the built-in microphone. The cause of the earlier jitter was not identified. Treat clock quality as something to check at the start of every session, not as a fixed property of a device, and reconnect the microphone if the residual is high.</div>
+<h3>Dropped samples</h3>
+<div class="pair">
+  <figure><img src="images/full_dropout.png" alt="Front panel showing a simulated dropout"><figcaption>Simulation with 480 samples (10 ms) removed at 6.37 s. Discontinuities reads 1 in red.</figcaption></figure>
+  <figure><img src="images/res_dropout.png" alt="Residual plot with a red band"><figcaption>The red band shows which marker interval contains the break.</figcaption></figure>
+</div>
+<p>The software splits the run at the break and fits one shared rate with a separate offset on each side, so the residuals stay small and the linear-fit tone phase stays flat. The piecewise trace shows a spike in the affected interval, because a straight line between the two markers either side of a break is wrong there. Data inside a flagged interval should be discarded.</p>
+
+<h2 id="theory">10. How it works</h2>
+<h3>The stimulus schedule</h3>
+<div class="scroll"><table>
+  <tr><th>Element</th><th>Default</th></tr>
+  <tr><td>Marker</td><td>Linear chirp, 1 kHz to 8 kHz in 30 ms, Tukey window (&alpha; = 0.3), &minus;12 dBFS peak</td></tr>
+  <tr><td>Marker positions</td><td>One per spacing interval, each moved later by its own amount: marker <i>k</i> by (577 &times; <i>k</i>) mod 1921 samples at 48 kHz, which is 0 to 40 ms</td></tr>
+  <tr><td>Tone segment</td><td>997 Hz sine, &minus;20 dBFS, 10 ms raised-cosine fades, phase tied to the absolute sample index</td></tr>
+  <tr><td>Gaps</td><td>0.2 s of silence between a marker and the neighbouring tone segments</td></tr>
+  <tr><td>Lead-in and tail</td><td>0.5 s of silence each</td></tr>
+</table></div>
+<p>Markers and tone segments never overlap. A speaker is nonlinear, so two signals played together would create intermodulation products; keeping them apart avoids that. The gaps let the speaker and room ring down.</p>
+<h3>Stream integrity</h3>
+<p>Good timing does not prove that the audio arrived intact. Audio reaches a device in buffers of 10, 20 or 40 ms, and a faulty stream can lose or repeat whole buffers. The surviving part of each marker still arrives at the right moment, so the clock fit stays perfect. On 2026-12-19 a USB receiver in exclusive mode lost the second 20 ms of every 40 ms; three clock checks read 0.1 to 0.3 &micro;s while music through the same stream sounded like a skipping CD.</p>
+<p>The check is built so that such a fault cannot hide:</p>
+<ul>
+  <li><b>Staggered markers.</b> With markers exactly one second apart, each would sit at the same point of the buffer rhythm and be damaged in exactly the same way. Staggered, each is damaged differently, and Marker match falls.</li>
+  <li><b>A 997 Hz tone.</b> A 1 kHz tone repeats exactly every 10 ms, so a buffer played twice is indistinguishable from the right one. At 997 Hz every buffer is different, and a wrong one makes the tone jump.</li>
+  <li><b>Jumps, not level.</b> In a real room a steady tone also drifts slowly when something moves. Only abrupt changes between 10 ms steps count against the stream; slow drift is reported separately as Tone wobble.</li>
+</ul>
+<div class="scroll"><table>
+  <tr><th>Receiver, left speaker, 2026-12-19</th><th>Timing rms</th><th>Marker match, median</th><th>Tone jumps, median</th><th>Verdict</th></tr>
+  <tr><td>Faulty stream, old check (regular markers, 1 kHz)</td><td>0.12 &micro;s</td><td>0.999</td><td>146%</td><td>FAIL (the old check had no verdict and looked perfect)</td></tr>
+  <tr><td>Faulty stream, new check</td><td>4.5 &micro;s</td><td>0.54</td><td>not kept (the run was judged with an earlier form of the tone measure, which read over 50% in every segment)</td><td>FAIL</td></tr>
+  <tr><td>Fixed stream, new check</td><td>2.5 &micro;s</td><td>0.999</td><td>1.9%</td><td>PASS</td></tr>
+</table></div>
+<figure><img src="images/full_integrity.png" alt="Clock check on the receiver with the Stream integrity group"><figcaption>The clock check on the left LRS+ through the receiver, with the fixed stream. The Stream integrity group, below Clock in the right-hand panel, reads PASS. Tone wobble is amber: something in the room moved during the last two seconds, which is visible as the bulge in the last tone segment of the trace.</figcaption></figure>
+<p>The front panel pictures elsewhere in sections 4 to 9 were made before this group was added and do not show it.</p>
+<p>Captures made before this change keep their regular markers and 1 kHz tone when loaded. Their Marker match readout is marked "not staggered", and only the tone can reveal a fault in them.</p>
+<h3>Finding the markers</h3>
+<ol>
+  <li><b>Matched filter.</b> The recording is correlated with the ideal chirp (resampled to the recording rate if the rates differ). The envelope of the correlation, taken with a Hilbert transform, peaks where each marker starts. Using the envelope makes this stage insensitive to the phase response of the speaker and room.</li>
+  <li><b>Global offset.</b> The expected comb of marker positions is slid along the envelope to find the start offset.</li>
+  <li><b>Per-marker search.</b> Each marker is located by the largest envelope peak within a window around its predicted position, up to &plusmn;200 ms or 40% of the marker spacing. The wide window means a marker displaced by dropped samples is still found.</li>
+  <li><b>Fine timing.</b> One received marker is taken as the reference. For every other marker, the cross-spectrum with the reference has phase &minus;2&pi;f&tau; for a relative delay &tau;. A magnitude-weighted fit through the origin over the chirp band gives &tau; to a small fraction of a sample. The speaker and room response is the same for every marker, so it cancels.</li>
+</ol>
+<h3>Fitting the clocks</h3>
+<p>The model is a straight line between the two timebases:</p>
+<pre><code>t_rec = a + b &times; t_play          drift = (b &minus; 1) &times; 10^6 ppm</code></pre>
+<p>Before fitting, the length of each marker interval is compared with the median rate. An interval that is off by more than the larger of 30 &micro;s or six robust standard deviations (from the median absolute deviation) is marked as a discontinuity. The fit then solves for one rate <i>b</i> shared by the whole run and one offset <i>a</i> for each continuous stretch.</p>
+<h3>Re-timing</h3>
+<p>Output sample <i>n</i> is the recording evaluated at t_rec = a + b &times; n / fs_play, by band-limited interpolation with a 48-tap Hann-windowed sinc. When the recording rate is higher than the playback rate, the interpolator's cutoff is lowered to prevent aliasing.</p>
+<h3>Independent check</h3>
+<p>The tone phase is computed from the re-timed recording by correlating each tone segment with a complex exponential referenced to the absolute sample index. It uses none of the marker results, so a flat phase trace confirms the clock fit.</p>
+
+<h2 id="cli">11. Command line</h2>
+<p>Everything the front panel does is also available without it.</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli devices
+&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli sync --sim --ppm 35
+&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli sync --out realtek --in fifine</code></pre>
+<div class="scroll"><table>
+  <tr><th>Option of <code>sync</code></th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>--sim</code></td><td>off</td><td>Use the simulated chain instead of hardware</td></tr>
+  <tr><td><code>--out</code>, <code>--in</code></td><td>realtek, fifine</td><td>Any part of the device name, not case sensitive</td></tr>
+  <tr><td><code>--channel</code></td><td>0</td><td>Output channel to drive, 0 for left</td></tr>
+  <tr><td><code>--shared</code></td><td>off</td><td>Use shared mode (through the Windows mixer) instead of exclusive mode. Without it, a refused exclusive mode stops the run.</td></tr>
+  <tr><td><code>--fs</code>, <code>--fs-rec</code></td><td>48000, device default</td><td>Playback and recording sample rates</td></tr>
+  <tr><td><code>--markers</code>, <code>--interval</code></td><td>12, 1.0</td><td>Number of markers and their spacing in seconds</td></tr>
+  <tr><td><code>--tone</code>, <code>--tone-level</code>, <code>--marker-level</code></td><td>997, &minus;20, &minus;12</td><td>Tone frequency in Hz and levels in dBFS</td></tr>
+  <tr><td><code>--ppm</code>, <code>--noise</code>, <code>--dropout</code></td><td>35, &minus;60, none</td><td>Simulation only: drift, noise in dBFS rms, and a dropout time in seconds</td></tr>
+  <tr><td><code>--json</code></td><td>off</td><td>Also print the summary as JSON</td></tr>
+</table></div>
+<h3>Music test run</h3>
+<p>This plays an excerpt of a WAV file, records it, and measures how much of the recording is a linear copy of the music. It is the command-line form of the Music run mode described in section 15.</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli music --file "C:\path\to\song.wav" --start 30 --dur 30</code></pre>
+<p>Three marker chirps are played before the excerpt and three after. Nothing is added inside the music. The excerpt is mixed to mono, resampled to the playback rate if necessary, and scaled so its largest peak is at the <code>--peak</code> level (default &minus;1 dBFS).</p>
+<div class="scroll"><table>
+  <tr><th>Reported value</th><th>Meaning</th></tr>
+  <tr><td>Clock drift, from the music</td><td>The drift rate found by tracking the delay of the recording against the played music in one-second windows (GCC-PHAT).</td></tr>
+  <tr><td>Breaks found in the music</td><td>Places where the delay steps by half a sample or more, which means samples were dropped or inserted. Each break is corrected, and about 1.4 s around it is excluded from the statistics.</td></tr>
+  <tr><td>Slow timing wander</td><td>Slow drift of the delay about the constant-rate line, and whether it was followed and removed. See section 15.</td></tr>
+  <tr><td>Timing after correction</td><td>Remaining window-to-window timing scatter once drift, breaks and wander are removed.</td></tr>
+  <tr><td>Power explained by linear model</td><td>The share of recorded power, inside 200 Hz to 8 kHz, that a fixed linear filter applied to the music accounts for.</td></tr>
+  <tr><td>Residual</td><td>What the linear filter does not account for, relative to the recording: distortion, noise, and anything in the chain that changes with time.</td></tr>
+  <tr><td>Median coherence</td><td>Between 300 Hz and 6 kHz. 1.0 means a perfectly linear, noise-free chain.</td></tr>
+  <tr><td>Residual, long model</td><td>The residual when the linear model is made as long as the excerpt supports. See "Splitting the residual" in section 15.</td></tr>
+  <tr><td>Late reverberation</td><td>The standard residual minus the long-model residual: linear sound that arrives too late for the standard model.</td></tr>
+  <tr><td>Not repeatable (noise)</td><td>The part of the recording that differs between passes. Needs <code>--passes 2</code> or more.</td></tr>
+  <tr><td>Repeatable remainder</td><td>The long-model residual minus the non-repeatable part. The upper bound on distortion.</td></tr>
+  <tr><td>Residual against model length</td><td>The sweep behind the long-model figure, one line per model length.</td></tr>
+</table></div>
+<p>Add <code>--passes 2</code> to play the excerpt twice in a row and separate noise from the repeatable residual:</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli music --file "C:\path\to\song.wav" --start 30 --dur 30 --passes 2</code></pre>
+<p>Each run is saved as <code>captures\music_YYYYMMDD_HHMMSS.npz</code> with the played excerpt and the raw recording of every pass (<code>rec</code>, <code>rec_2</code>, and so on).</p>
+<h3>Correction</h3>
+<p>This designs a correction from a saved music capture and writes a corrected copy of a song. It is the command-line form of the Correction group described in section 15.</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli correct --capture "captures\music_YYYYMMDD_HHMMSS.npz" --song "C:\path\to\song.wav"</code></pre>
+<div class="scroll"><table>
+  <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>--capture</code></td><td>required</td><td>The music capture to design from</td></tr>
+  <tr><td><code>--song</code></td><td>none</td><td>WAV file to write a corrected copy of. Without it, only the correction is saved.</td></tr>
+  <tr><td><code>--out</code></td><td><code>corrected\&lt;name&gt; (corrected).wav</code></td><td>Where to write the corrected song</td></tr>
+  <tr><td><code>--band</code></td><td>200 8000</td><td>Band to correct, Hz</td></tr>
+  <tr><td><code>--max-boost</code>, <code>--max-cut</code></td><td>12, 24</td><td>Limits on the correction, dB</td></tr>
+  <tr><td><code>--smooth</code></td><td>6</td><td>Smoothing of the measured response, 1/N octave</td></tr>
+</table></div>
+<p>To play an excerpt through a saved correction and measure the result, add <code>--correction "corrections\correction_....npz"</code> to the <code>music</code> command.</p>
+<h3>Stereo song with a correction for each speaker</h3>
+<p>Each speaker needs the correction that was measured for it. This writes a corrected copy of a stereo song with the left channel through one correction and the right channel through another:</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli export --song "C:\path\to\song.wav" --left "corrections\correction_LEFT.npz" --right "corrections\correction_RIGHT.npz"</code></pre>
+<p>Both channels are turned down by the same amount to keep the peaks in range, so the balance between them is unchanged. The file keeps the song's sample rate and bit depth and is written to <code>corrected\</code> unless <code>--out</code> says otherwise. The original is never changed.</p>
+
+<p>To run the automated tests:</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m pytest tests -q</code></pre>
+
+<h2 id="files">12. Files and captures</h2>
+<div class="scroll"><table>
+  <tr><th>Path</th><th>Contents</th></tr>
+  <tr><td><code>speakercal\scope_ui.py</code></td><td>The front panel</td></tr>
+  <tr><td><code>speakercal\audio_io.py</code></td><td>Simultaneous playback and recording on two devices</td></tr>
+  <tr><td><code>speakercal\signals.py</code></td><td>Marker chirp and schedule construction</td></tr>
+  <tr><td><code>speakercal\sync.py</code></td><td>Marker detection, clock fit, re-timing</td></tr>
+  <tr><td><code>speakercal\session.py</code></td><td>One run: analysis, summary, saving and loading</td></tr>
+  <tr><td><code>speakercal\sim.py</code></td><td>Simulated speaker, room and independent clock</td></tr>
+  <tr><td><code>speakercal\cli.py</code></td><td>Command line entry points</td></tr>
+  <tr><td><code>speakercal\music.py</code>, <code>music_ui.py</code></td><td>Music runs and their front panel mode</td></tr>
+  <tr><td><code>speakercal\separate.py</code></td><td>Splitting the residual: model-length sweep and repeat passes</td></tr>
+  <tr><td><code>speakercal\correct.py</code></td><td>Linear correction: design, filter, corrected WAV</td></tr>
+  <tr><td><code>tests\</code></td><td>Automated tests against the simulator</td></tr>
+  <tr><td><code>captures\</code></td><td>Saved runs, named <code>sync_YYYYMMDD_HHMMSS.npz</code> and <code>music_YYYYMMDD_HHMMSS.npz</code></td></tr>
+  <tr><td><code>corrections\</code></td><td>Saved corrections, named <code>correction_YYYYMMDD_HHMMSS.npz</code></td></tr>
+  <tr><td><code>corrected\</code></td><td>Corrected copies of songs. The original files are never changed.</td></tr>
+  <tr><td><code>docs\</code>, <code>tools\</code></td><td>Source of this manual and the scripts that rebuild it</td></tr>
+</table></div>
+<p>Each capture stores the raw, unprocessed recording together with what is needed to analyse it again:</p>
+<div class="scroll"><table>
+  <tr><th>Field</th><th>Contents</th></tr>
+  <tr><td><code>rec</code></td><td>The recording as 32-bit floats, all input channels</td></tr>
+  <tr><td><code>fs_rec</code></td><td>Recording sample rate</td></tr>
+  <tr><td><code>schedule_params</code></td><td>JSON: the stimulus settings, from which the played signal is rebuilt exactly</td></tr>
+  <tr><td><code>summary</code></td><td>JSON: the readouts at the time of capture</td></tr>
+  <tr><td><code>info</code></td><td>JSON: device names, stream modes, driver flags</td></tr>
+</table></div>
+<p>Because the raw recording is kept, a capture can be re-analysed after the software improves.</p>
+<p>A music capture stores these fields instead:</p>
+<div class="scroll"><table>
+  <tr><th>Field</th><th>Contents</th></tr>
+  <tr><td><code>music</code>, <code>fs</code></td><td>The excerpt exactly as it was played, and its sample rate</td></tr>
+  <tr><td><code>rec</code>, <code>rec_2</code>, ...</td><td>The raw recording of each pass</td></tr>
+  <tr><td><code>passes</code>, <code>fs_rec</code></td><td>Number of passes and the recording sample rate</td></tr>
+  <tr><td><code>corr_f</code>, <code>corr_gain_db</code>, <code>corr_before_db</code>, <code>corr_meta</code>, <code>corr_trim_db</code></td><td>Only in a corrected run: the correction that was applied and its level trim</td></tr>
+  <tr><td><code>music_original</code></td><td>Only in a corrected run: the excerpt before correction, which the "after" response is measured against</td></tr>
+  <tr><td><code>summary</code>, <code>info</code></td><td>JSON: the readouts at the time of capture, and the devices, modes and file used</td></tr>
+</table></div>
+<p>A correction file in <code>corrections\</code> holds the same <code>corr_</code> fields on their own.</p>
+<h3>Rebuilding this manual</h3>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" tools\make_manual_images.py
+&amp; ".\.venv\Scripts\python.exe" tools\build_manual.py</code></pre>
+<p>The first command renders the screenshots from the software itself. The second embeds them into a single HTML file.</p>
+
+<h2 id="accept">13. Checking a new microphone</h2>
+<p>Run this once when a new recording device arrives, before trusting any measurement made with it. Run it for a new playback device too: the Audio intact readout is the test of the playback stream.</p>
+<ol>
+  <li>Connect the microphone and select it as <b>Input</b>.</li>
+  <li>Press <b>SINGLE</b> with the default stimulus. Repeat three times.</li>
+  <li>Compare the readouts with the table.</li>
+</ol>
+<div class="scroll"><table>
+  <tr><th>Readout</th><th>Good sign</th><th>Bad sign</th></tr>
+  <tr><td>Residual rms</td><td>Green, and similar on every run</td><td>Amber or red</td></tr>
+  <tr><td>Drift</td><td>Within about 1 ppm from run to run</td><td>Changes by several ppm between runs</td></tr>
+  <tr><td>Marker overlay</td><td>One clean trace</td><td>Sideways spread</td></tr>
+  <tr><td>Tone phase, linear fit</td><td>Flat within a few degrees with the microphone close to the speaker. At listening distance in a room it can drift by 10&deg; to 20&deg; when anything moves; check Tone wobble before blaming the clock.</td><td>Wanders by tens of degrees while Tone wobble is low</td></tr>
+  <tr><td>Discontinuities, overruns</td><td>0</td><td>Any</td></tr>
+  <tr><td>Audio intact</td><td>PASS</td><td>FAIL: the playback stream is losing audio</td></tr>
+  <tr><td>Tone wobble</td><td>Under 10%</td><td>Amber: the room was not still; repeat the run</td></tr>
+</table></div>
+<p>For scale: a timing error of 5 &micro;s is 0.5&deg; of phase at 300 Hz, which is ample for a distortion model that works below a few hundred hertz. The 25 to 35 &micro;s seen in the fifine microphone's first session is 3&deg; to 4&deg; at 300 Hz and about 10&deg; at 1 kHz.</p>
+<p>Repeat the check at the start of each session and after reconnecting a microphone. The same device has measured both 30 &micro;s and 0.1 &micro;s on the same day.</p>
+<div class="note">If a device is amber or red, try a shorter marker spacing and the piecewise display. If the piecewise tone phase becomes flat, the clock wander is slow enough to be followed and the device is usable with dense markers.</div>
+
+<h2 id="trouble">14. Troubleshooting</h2>
+<div class="scroll"><table>
+  <tr><th>Symptom</th><th>Likely cause</th><th>What to do</th></tr>
+  <tr><td>A device is missing from the lists</td><td>It was connected after the program started</td><td>Restart the program.</td></tr>
+  <tr><td>Status shows "could not open ..."</td><td>Another program holds the device, or it does not support the chosen sample rate</td><td>Close other audio programs, or change the sample rate.</td></tr>
+  <tr><td>Status shows "... could not be opened in exclusive mode ..., so nothing was played"</td><td>Another program has the device open, for example a media player, even when paused</td><td>Close that program and press SINGLE again. In Windows sound settings, allow applications to take exclusive control. As a last resort untick WASAPI exclusive.</td></tr>
+  <tr><td>Mode shows shared in amber</td><td>WASAPI exclusive is unticked</td><td>Tick it for measurements. Shared mode showed slow timing wander of up to &plusmn;20 &micro;s on the receiver, and it resamples when the Windows format differs from 48 kHz.</td></tr>
+  <tr><td>Audio intact shows FAIL, or music sounds like a skipping CD</td><td>The output stream is losing blocks of audio. Seen with a USB receiver before playback was changed to polling with a 200 ms buffer</td><td>Stop. Nothing measured through this stream is valid. Check that the software is up to date, then compare with shared mode. A music run through such a stream reads Explained far below 90%.</td></tr>
+  <tr><td>Tone wobble is amber</td><td>Something in the room moved during the run</td><td>Repeat the run with the room still. The stream verdict is not affected.</td></tr>
+  <tr><td>Status shows "... is delivering digital silence, so nothing was played"</td><td>The microphone is muted, by its own mute button or in Windows. The input is checked during the half-second before playback, and playback is refused if every sample is zero</td><td>Unmute the microphone and check its indicator light, then press SINGLE again. No capture file is saved for a failed run.</td></tr>
+  <tr><td>Residual is amber or red with a device that was good before</td><td>The recording device's timing has changed state</td><td>Unplug and reconnect the microphone, then repeat the run.</td></tr>
+  <tr><td>Status shows "only N usable markers"</td><td>The recording is too quiet or too noisy</td><td>Raise the volume or marker level, move the microphone closer, reduce room noise.</td></tr>
+  <tr><td>Status shows "recording is shorter than the schedule"</td><td>The input stream stopped early</td><td>Repeat the run; check the USB connection.</td></tr>
+  <tr><td>Clipping shows CLIPPED</td><td>Microphone gain or playback volume too high</td><td>Lower one of them and repeat.</td></tr>
+  <tr><td>Recorded level changes by itself</td><td>Automatic gain or a limiter in the microphone or operating system</td><td>Turn off all microphone processing. Test by playing at two levels 10 dB apart: the recording should also differ by 10 dB.</td></tr>
+  <tr><td>Playback sounds processed or widened</td><td>Enhancement software such as Nahimic in shared mode</td><td>Use exclusive mode, or disable the enhancement software.</td></tr>
+  <tr><td>A low hum with the receiver connected by USB</td><td>Ground loop through the laptop charger</td><td>Run the laptop on battery during measurements.</td></tr>
+  <tr><td>Status shows "Stimulus: interval too short ..."</td><td>The marker spacing cannot hold a marker, two gaps and a tone segment</td><td>Increase the marker spacing.</td></tr>
+  <tr><td>Status shows "Music: choose a WAV file first"</td><td>The file box is empty or the file is gone</td><td>Press Browse... and pick a WAV file.</td></tr>
+  <tr><td>Status shows "pass 2: ..." and no result</td><td>A later pass could not be analysed, usually because it was too quiet or interrupted</td><td>Repeat the run. No capture is saved when a pass fails.</td></tr>
+  <tr><td>Not repeatable and Repeatable remainder show "needs 2 passes"</td><td>The run had one pass</td><td>Set Passes to 2 and press SINGLE.</td></tr>
+  <tr><td>Residual, long model shows "excerpt too short"</td><td>The excerpt cannot support a model longer than the standard one</td><td>Use 10 s of music or more; 30 s or more is better.</td></tr>
+  <tr><td>Apply to playback and Save corrected WAV... are greyed out</td><td>No correction is in hand</td><td>Run, then press Design from this run, or press Load....</td></tr>
+  <tr><td>Status shows "Correction: run or load a music capture first"</td><td>Design was pressed with no run on screen</td><td>Press SINGLE, or load a music capture, then design.</td></tr>
+  <tr><td>Status shows "Correction: choose a different name from the original file"</td><td>The corrected song would overwrite the original</td><td>Save it under another name or in another folder.</td></tr>
+  <tr><td>A long capture takes minutes to load</td><td>Loading analyses the raw recording again, every pass</td><td>Wait for "Done". The status line shows "Loading ...".</td></tr>
+  <tr><td>The delay plot shows a note such as "1 stray off scale"</td><td>A window disagreed with its neighbours and was left off the scale</td><td>Nothing. See the delay plot notes in section 15.</td></tr>
+</table></div>
+
+<h2 id="music">15. Music run mode</h2>
+<p>Select <b>Music run</b> in the Mode box. This mode plays an excerpt of a song through the speaker, records it, and shows how closely the recording follows the original. Three marker chirps are played before the excerpt and three after it; nothing is added inside the music.</p>
+<figure><img src="images/full_music.png" alt="Front panel in music run mode"><figcaption>Music run mode: a 30-second excerpt played through the laptop speaker and recorded by the fifine microphone.</figcaption></figure>
+<p><b>In this section:</b>
+  <a href="#music-run">Making a music run</a> &middot;
+  <a href="#music-traces">Traces</a> &middot;
+  <a href="#music-controls">Controls</a> &middot;
+  <a href="#music-plots">Plots</a> &middot;
+  <a href="#music-readouts">Readouts</a> &middot;
+  <a href="#music-breaks">A run with dropped samples</a> &middot;
+  <a href="#music-wander">Slow timing wander</a> &middot;
+  <a href="#music-split">Splitting the residual</a> &middot;
+  <a href="#music-correct">Applying a correction</a> &middot;
+  <a href="#music-reading">Reading the result</a></p>
+
+<h3 id="music-run">Making a music run</h3>
+<ol>
+  <li><b>Select the mode.</b> Choose <b>Music run</b> in the Mode box.</li>
+  <li><b>Check the devices.</b> Output, Channel and Input are the same controls as in clock synchronization mode. Leave WASAPI exclusive ticked.</li>
+  <li><b>Choose the song.</b> Press <b>Browse...</b> and pick a WAV file. The box remembers the file used by the most recent music capture.</li>
+  <li><b>Choose the part to play.</b> For a quick test use the default, 30 s starting at 30 s. For a whole song set Start at to 0 and Length to the song's length or more: playback stops at the end of the file. Length goes up to 600 s.</li>
+  <li><b>Leave Peak level at &minus;1 dBFS</b> unless the playback is too loud. Set the loudness with the system volume or the amplifier.</li>
+  <li><b>Set the Band</b> to the range the speaker reproduces. 200 Hz to 8 kHz suits a laptop speaker.</li>
+  <li><b>Set Passes.</b> 1 for a quick look. 2 to separate noise from the rest (see <a href="#music-split">Splitting the residual</a>).</li>
+  <li><b>Keep the room quiet and nothing moving, then press SINGLE.</b> The status line at the lower left shows the pass being played, then "Analysing ...", then "Done" and the name of the saved capture.</li>
+</ol>
+<p><b>Check that the run is valid before reading its results.</b> All of these should hold:</p>
+<div class="scroll"><table>
+  <tr><th>Readout</th><th>Should show</th><th>If it does not</th></tr>
+  <tr><td>Markers found</td><td>6 / 6 in green</td><td>The recording is too quiet or too noisy. Raise the volume or move the microphone closer.</td></tr>
+  <tr><td>Breaks</td><td>0 in green</td><td>Samples were dropped. They are corrected, but repeat the run if you can.</td></tr>
+  <tr><td>CH2 peak</td><td>Green, between &minus;20 and &minus;6 dBFS</td><td>Change the volume or the microphone gain and repeat.</td></tr>
+  <tr><td>Clipping</td><td>none</td><td>Lower the volume or the microphone gain and repeat.</td></tr>
+  <tr><td>Mode out / in</td><td>exclusive / exclusive</td><td>Close other programs that use the devices.</td></tr>
+  <tr><td>Over / underruns</td><td>0 / 0 in green</td><td>The computer was too busy. Close other programs and repeat.</td></tr>
+</table></div>
+<p><b>How long it takes.</b> Each pass plays for the Length plus about 5 s. The analysis that follows took about 17 s for one pass of 30 s and about 40 s for two passes of 30 s on the development laptop. A whole song of 198 s took about two minutes for one pass before the model-length sweep was added, so expect longer than that now.</p>
+
+<h3 id="music-traces">Traces</h3>
+<div class="scroll"><table>
+  <tr><th>Trace</th><th>Meaning</th></tr>
+  <tr><td><span class="sw" style="background:#ffd400"></span>CH1 played</td><td>The excerpt sent to the speaker: mono mix, scaled so its largest peak is at the Peak level setting.</td></tr>
+  <tr><td><span class="sw" style="background:#00d8ff"></span>CH2 recorded</td><td>The microphone recording after re-timing, with clock drift and any breaks removed.</td></tr>
+  <tr><td><span class="sw" style="background:#ff6ad5"></span>RES residual</td><td>CH2 minus the best fixed linear filter applied to CH1. It is what a perfect equalizer could not account for: distortion, noise, and anything in the chain that changes with time.</td></tr>
+</table></div>
+<p>CH2 and RES share one display gain, so their relative size on screen is their true ratio. The Display checkboxes hide any trace; hiding CH2 makes RES easier to see.</p>
+<figure><img src="images/music_zoom.png" alt="Zoomed view of the three traces"><figcaption>A 40 ms stretch of a loud passage. CH2 follows CH1 in shape but not exactly, because the speaker and microphone alter each frequency differently. RES is the part that no fixed filter can explain.</figcaption></figure>
+
+<h3 id="music-controls">Controls</h3>
+<div class="side">
+  <figure style="margin-top:0"><img src="images/panel_music_controls.png" alt="Control panel in music run mode"><figcaption>Music run controls. On a short window this panel scrolls; the Correction and Display groups are at the bottom.</figcaption></figure>
+  <div class="scroll"><table>
+    <tr><th>Control</th><th>Meaning</th></tr>
+    <tr><td>WAV file, Browse...</td><td>The song. Any sample rate; it is resampled to 48 kHz for playback. The box is pre-filled with the file used by the most recent music capture.</td></tr>
+    <tr><td>Start at, Length</td><td>Which part of the song to play. A run lasts about 5 s longer than the Length.</td></tr>
+    <tr><td>Peak level</td><td>Level of the largest peak in the excerpt, in dBFS. Music has a large gap between its peaks and its average level, so it sounds quieter than a test tone at the same peak.</td></tr>
+    <tr><td>Band</td><td>The frequency range used for the Explained and Residual figures. Set it to the range the speaker actually reproduces, so rumble and hum outside it do not dominate. It is shaded on the band plot.</td></tr>
+    <tr><td>Passes</td><td>How many times the excerpt is played in a row, 1 to 4. With 2 or more, the part of the recording that differs between passes is measured, which is the noise. One pass is enough for everything else.</td></tr>
+    <tr><td>SINGLE</td><td>Plays and records every pass, analyses, and saves one <code>captures\music_....npz</code> holding all of them. The status line shows which pass is playing.</td></tr>
+    <tr><td>Simulated chain</td><td>Passes the excerpt through the simulated speaker and clock. Nothing is played. Each simulated pass gets its own noise.</td></tr>
+    <tr><td>Load capture...</td><td>Opens any saved capture. The mode switches automatically to match the file.</td></tr>
+    <tr><td>Design from this run, Max boost, Apply to playback, Save corrected WAV..., Load...</td><td>The Correction group. See <a href="#music-correct">Applying a correction</a>.</td></tr>
+    <tr><td>CH1 played, CH2 recorded, RES residual</td><td>In the Display group. Show or hide each trace.</td></tr>
+    <tr><td>Auto-scale</td><td>In the Display group. Scales CH2 and RES together so that CH2's peak matches CH1's. The gain used is shown in the trace plot's title.</td></tr>
+    <tr><td>Lower left</td><td>In the Display group. Chooses what the lower-left plot shows: coherence, or the residual against model length.</td></tr>
+  </table></div>
+</div>
+
+<h3 id="music-plots">Plots</h3>
+<p>The band plot and the response plot name their curves in the title, each in its own colour, instead of using a legend.</p>
+<div class="pair">
+  <figure><img src="images/music_band.png" alt="Level per third-octave band"><figcaption><b>Level per third-octave band.</b> Recorded level, residual of the standard model, residual of the long model, the non-repeatable part (two or more passes only), and the idle noise measured in the silence before playback. The gap between recorded and residual is how linear the chain is in that band. Where the long-model curve sits on the non-repeatable curve, noise is the limit in that band; where it stands above, something repeatable is left.</figcaption></figure>
+  <figure><img src="images/music_response.png" alt="Frequency response of the chain"><figcaption><b>Frequency response of the chain.</b> Gain from the played signal to the recording, speaker and microphone together. It is blanked where coherence is below 0.3.</figcaption></figure>
+</div>
+<div class="pair">
+  <figure><img src="images/music_coherence.png" alt="Coherence against frequency"><figcaption><b>Coherence.</b> The fraction of recorded power at each frequency that is linearly related to the music. Near 1 inside the speaker's range; it falls where the speaker produces little output or where there is a reflection null.</figcaption></figure>
+  <figure><img src="images/music_lag_breaks.png" alt="Delay against the music with two breaks"><figcaption><b>Delay against the music, in its earlier form.</b> Each point is one window. A slope is clock drift; a step is dropped or inserted samples. Here two breaks of &minus;8 and &minus;3 samples are shaded. This picture predates the change described next: the plot now takes the drift line out and reads in microseconds.</figcaption></figure>
+</div>
+<figure><img src="images/music_wander.png" alt="Delay against the music with the drift removed, showing a wander"><figcaption><b>Delay, drift removed.</b> The plot as it is now. The constant-rate line has been subtracted, so a steady pair of clocks gives a flat row of points at zero. Blue points are the measured delay of each half-second window; the amber line is what the analysis followed and removed. Here the delay wanders by about &plusmn;10 &micro;s with a period of 8 s. A break appears as a step of 20.8 &micro;s per sample at 48 kHz, shaded in red.</figcaption></figure>
+<p><b>What the delay plot leaves out.</b> A note in its upper right corner says how many points are not shown at full scale, for example "40 low-signal hidden, 1 stray off scale".</p>
+<ul>
+  <li><b>Low-signal windows are hidden.</b> A window with too little music in it, such as silence or the fade-out at the end of a song, cannot give a delay. The analysis does not use those windows, so they are not drawn.</li>
+  <li><b>Strays are left off scale.</b> A single window that disagrees with its neighbours by more than half a sample is still drawn, but the axis is not stretched to include it. Zoom out to see it.</li>
+  <li><b>Real breaks stay on scale.</b> A dropped-sample step lasts for the rest of the run, so it counts as part of the track and is shaded in red.</li>
+</ul>
+
+<h3 id="music-readouts">Readouts</h3>
+<div class="side">
+  <figure style="margin-top:0"><img src="images/panel_music_measure.png" alt="Measurement panel in music run mode"><figcaption>Music run readouts.</figcaption></figure>
+  <div class="scroll"><table>
+    <tr><th>Readout</th><th>Meaning</th></tr>
+    <tr><td>Drift, from the music</td><td>Clock drift found by tracking the delay of the recording against the played music in one-second windows.</td></tr>
+    <tr><td>Breaks, sizes, times</td><td>Places where the delay steps by half a sample or more. <span class="ok">Green</span> at 0, <span class="bad">red</span> otherwise. Each break is corrected.</td></tr>
+    <tr><td>Excluded</td><td>Time left out of the statistics around breaks, about 1.4 s each.</td></tr>
+    <tr><td>Wander rms / pk</td><td>Slow drift of the delay about the constant-rate line, found from the music. It is followed and removed when it stands clear of the scatter of the delay track; otherwise the readout adds "not followed". See <a href="#music-wander">Slow timing wander</a>.</td></tr>
+    <tr><td>Timing after fix</td><td>Window-to-window timing scatter that remains after drift, breaks and wander are removed.</td></tr>
+    <tr><td>Band</td><td>The range the next two figures refer to.</td></tr>
+    <tr><td>Explained</td><td>Share of recorded power in the band that the fixed linear filter accounts for.</td></tr>
+    <tr><td>Residual</td><td>The rest, in dB relative to the recording. &minus;20 dB is 10% of the amplitude; &minus;40 dB is 1%.</td></tr>
+    <tr><td>Coherence, median</td><td>Median between 300 Hz and 6 kHz.</td></tr>
+    <tr><td>Model, standard / long</td><td>Lengths of the two linear models. The standard one is 171 ms. The long one is the longest the excerpt supports: 1.37 s for 30 s of music, 5.46 s for 90 s or more.</td></tr>
+    <tr><td>Residual, long model</td><td>The residual with the long model, in dB relative to the recording. <span class="amber">Amber</span> with "still falling" if the last doubling of the model length lowered it by more than 1 dB: the room is then not fully absorbed and a longer excerpt would give a lower figure.</td></tr>
+    <tr><td>Late reverberation</td><td>Standard residual minus long-model residual, and its share of the standard residual.</td></tr>
+    <tr><td>Not repeatable (noise)</td><td>The part of the recording that differs between passes, and its share. Shows "needs 2 passes" on a single-pass run.</td></tr>
+    <tr><td>Repeatable remainder</td><td>Long-model residual minus the non-repeatable part, and its share. This is the upper bound on distortion. <span class="ok">Green</span> "below ..." means it is too small to tell from zero, and the figure is its upper limit.</td></tr>
+    <tr><td>Passes, delay between</td><td>Number of passes, and the largest timing difference found between a later pass and the first. It is removed before the passes are compared.</td></tr>
+    <tr><td>CH1 rms, CH2 rms</td><td>Average levels of the played excerpt and of the recording.</td></tr>
+    <tr><td>CH2 peak</td><td><span class="ok">Green</span> between &minus;20 and &minus;6 dBFS, <span class="amber">amber</span> outside that range.</td></tr>
+    <tr><td>Applied in this run, Flatness in band, Flatness before, Level trim</td><td>The Correction group. See <a href="#music-correct">Applying a correction</a>. Flatness in band is shown for every run, corrected or not.</td></tr>
+    <tr><td>Mode out / in, Over / underruns, Source</td><td>As in clock synchronization mode. With several passes, the over and underrun counts are totals, and the mode shows shared if any pass ran shared.</td></tr>
+    <tr><td>A, B, dt, 1/dt</td><td>The two cursors on the trace plot, at the bottom of the panel.</td></tr>
+  </table></div>
+</div>
+
+<h3 id="music-breaks">A run with dropped samples</h3>
+<figure><img src="images/full_music_breaks.png" alt="Music run with two breaks"><figcaption>The same excerpt on an earlier run. The recording lost 8 samples and then 3 more. Both breaks were found from the music, corrected, and shaded in red on the trace and delay plots.</figcaption></figure>
+<p>After correction the headline figures match the clean run: 99.2% explained and a residual of &minus;21 dB. The tall magenta burst between the two shaded zones is a loud low-frequency event picked up by the microphone at that moment; it is not in the music, so it appears entirely in the residual. Whether that event and the breaks are related has not been established.</p>
+
+<h3 id="music-wander">Slow timing wander</h3>
+<p>Two clocks do not always differ by one constant rate. A device's rate control can let the delay drift back and forth by a fraction of a sample over several seconds. With the receiver and the fifine microphone the delay traced a triangle wave of about &plusmn;10 &micro;s (half a sample) with a period of 8 s. It was present in one pass and absent in the next, so it comes and goes. Which device causes it has not been established.</p>
+<p>Ten microseconds is a small timing error but a large phase error at high frequencies: 7&deg; at 2 kHz and 29&deg; at 8 kHz. Left in, it limits how well the recording can be compared with the music.</p>
+<ul>
+  <li><b>How it is found.</b> The delay of the recording against the music is measured in half-second windows. After the drift line and any breaks are taken out, a smooth curve is fitted through what remains. The curve follows changes slower than about a second.</li>
+  <li><b>When it is removed.</b> Only when the curve stands clear of the scatter of the delay track. On a noisy track a curve would add timing errors instead of removing them, so it is left alone and the Wander readout says "not followed".</li>
+  <li><b>With breaks.</b> A wander is continuous through a break. Each break is measured as the jump between the track just before it and just after it, so the wander does not change the size reported for the break.</li>
+  <li><b>What to look at.</b> The Wander readout in the Clock group, and the Delay plot, where the amber line should run through the blue points.</li>
+</ul>
+<div class="scroll"><table>
+  <tr><th>Left LRS+ through the receiver, the pass with the wander</th><th>Wander not followed</th><th>Wander followed</th></tr>
+  <tr><td>Residual, long model</td><td>&minus;23.2 dB</td><td>&minus;34.5 dB</td></tr>
+  <tr><td>Delay between the two passes, rms</td><td>6.0 &micro;s</td><td>0.5 &micro;s</td></tr>
+  <tr><td>Not repeatable</td><td>&minus;24.7 dB</td><td>&minus;35.4 dB</td></tr>
+</table></div>
+<p>The other pass of that run had no wander and read &minus;34.0 dB without any help, so following the wander brought the affected pass to the same figure. On the simulated chain a known &plusmn;10 &micro;s wander was recovered to within 1.5 &micro;s, and nothing was invented when the clocks were steady.</p>
+
+<h3 id="music-split">Splitting the residual</h3>
+<p>The residual of the standard model mixes three things. The Residual breakdown readouts separate them, using two independent measurements.</p>
+<h4>Procedure</h4>
+<ol>
+  <li><b>Set up a music run</b> as in <a href="#music-run">Making a music run</a>. Use at least 30 s of music; 90 s or more gives the longest model.</li>
+  <li><b>Set Passes to 2.</b> More passes average the noise estimate further but are rarely needed.</li>
+  <li><b>Make sure nothing will change between passes.</b> The microphone, the speaker, the volume and the people in the room all have to stay as they are until the last pass ends.</li>
+  <li><b>Press SINGLE.</b> The excerpt plays twice, a few seconds apart. The status line shows "pass 1 of 2", "pass 2 of 2", then "Analysing ...".</li>
+  <li><b>Read the Residual breakdown group</b> on the right, top to bottom. The three shares in brackets add up to 100% of the standard residual.</li>
+  <li><b>Look at the curve.</b> In the Display group set Lower left to <b>residual vs model length</b>.</li>
+</ol>
+<p>A one-pass run fills in the first three readouts of the group. Not repeatable and Repeatable remainder then show "needs 2 passes".</p>
+<div class="scroll"><table>
+  <tr><th>Part</th><th>What it is</th><th>How it is measured</th></tr>
+  <tr><td>Late reverberation</td><td>Sound from the room that is a linear copy of the music but arrives later than the 171 ms standard model can reach.</td><td>The model length is swept from 43 ms up to the longest the excerpt supports. What the long model explains and the standard one does not is late reverberation.</td></tr>
+  <tr><td>Not repeatable</td><td>Noise: the room, the microphone, the electronics. Also anything that changed between passes.</td><td>The excerpt is played two or more times. Everything the speaker and the room do to the music is the same each time; the noise is not. The power of the difference between passes gives the noise.</td></tr>
+  <tr><td>Repeatable remainder</td><td>What repeats exactly and still is not a fixed linear filter of the music: speaker distortion, plus any signal-dependent processing in the playback chain.</td><td>Long-model residual minus the non-repeatable part.</td></tr>
+</table></div>
+<div class="pair">
+  <figure><img src="images/music_sweep.png" alt="Residual against model length"><figcaption><b>Residual vs model length.</b> Select it with Lower left in the Display group. Each point is the in-band residual with a model of that length; the ring marks the standard model. The dashed line is the non-repeatable level. A curve that has levelled off means the room is accounted for, and the gap left above the dashed line is the repeatable remainder.</figcaption></figure>
+  <div>
+    <p><b>Worked example.</b> Two passes of the 30-second excerpt, laptop speaker to fifine microphone:</p>
+    <div class="scroll"><table>
+      <tr><th>Readout</th><th>Value</th><th>Share</th></tr>
+      <tr><td>Residual, standard model</td><td>&minus;17.6 dB</td><td>100%</td></tr>
+      <tr><td>Late reverberation</td><td>&minus;18.7 dB</td><td>78%</td></tr>
+      <tr><td>Not repeatable (noise)</td><td>&minus;31.7 dB</td><td>4%</td></tr>
+      <tr><td>Repeatable remainder</td><td>&minus;24.9 dB</td><td>19%</td></tr>
+    </table></div>
+    <p>Most of the residual was the room. Noise was a minor part. What could be distortion is at most &minus;24.9 dB, about 6% in amplitude, and the curve was still falling slightly at 1.37 s, so part of that is reverberation too.</p>
+  </div>
+</div>
+<p><b>Second example: the left LRS+ at the listening position,</b> through the receiver, 30 seconds, two passes, with the uncalibrated fifine microphone:</p>
+<div class="scroll"><table>
+  <tr><th>Readout</th><th>Value</th><th>Share</th></tr>
+  <tr><td>Residual, standard model</td><td>&minus;16.8 dB</td><td>100%</td></tr>
+  <tr><td>Late reverberation</td><td>&minus;16.9 dB</td><td>98%</td></tr>
+  <tr><td>Not repeatable (noise)</td><td>&minus;35.4 dB</td><td>1%</td></tr>
+  <tr><td>Repeatable remainder</td><td>&minus;40.6 dB</td><td>under 1%</td></tr>
+</table></div>
+<p>At this distance nearly all of the residual is the room. The curve was still falling at 1.37 s (the long-model residual read &minus;34.5 dB), so the remainder is an upper limit. At this playback level no distortion could be told apart from the room and the noise.</p>
+<h4>What the breakdown tells you</h4>
+<div class="scroll"><table>
+  <tr><th>What you see</th><th>What it means</th><th>What to do</th></tr>
+  <tr><td>Late reverberation has the largest share</td><td>Most of the residual is the room.</td><td>Nothing in the playback chain will remove it. Moving the microphone closer to the speaker lowers it.</td></tr>
+  <tr><td>Not repeatable has the largest share</td><td>The measurement is limited by noise.</td><td>Quieten the room, raise the playback level, or move the microphone closer.</td></tr>
+  <tr><td>Repeatable remainder has the largest share and the curve has levelled off</td><td>Something repeatable is left that no linear filter explains: a candidate for distortion.</td><td>This is what the later pre-distortion stage would act on.</td></tr>
+  <tr><td>Residual, long model is amber with "still falling"</td><td>The longest model is not long enough for this room, so the remainder still holds reverberation.</td><td>Use a longer excerpt, 90 s or more.</td></tr>
+  <tr><td>Repeatable remainder is green and reads "below ..."</td><td>The long-model residual is all noise, as far as can be told.</td><td>Nothing. The figure is an upper limit.</td></tr>
+  <tr><td>Passes, delay between shows more than a few microseconds, or Not repeatable is unexpectedly large</td><td>Something changed between the passes.</td><td>Repeat the run with the setup undisturbed.</td></tr>
+</table></div>
+<ul>
+  <li><b>The remainder is an upper bound, not a distortion measurement.</b> It also holds reverberation longer than the long model, and any compression or enhancement the playback device applies.</li>
+  <li><b>Use a longer excerpt in a live room.</b> The long model can be at most one sixteenth of the excerpt, so that it has enough averages behind it and does not explain noise away. Ninety seconds of music or more allows a 5.46 s model, which is the maximum.</li>
+  <li><b>Keep the setup still between passes.</b> Anything that moves or changes between passes is counted as not repeatable.</li>
+  <li><b>How it was checked.</b> On the simulated chain with a known room, known noise and known distortion, the noise figure came out within 0.1 dB and the remainder within 0.2 dB of the true values.</li>
+</ul>
+
+<h3 id="music-correct">Applying a correction</h3>
+<p>A correction is an equaliser designed from a measured run. It brings the response of the chain to a flat target inside the Band, and it is the first of the two corrections this project aims at. It acts on the frequency response only; it does not remove reverberation or distortion.</p>
+<figure><img src="images/full_music_corrected.png" alt="Music run played through a correction"><figcaption>The 30-second excerpt played through a correction designed one minute earlier from the same setup. The response plot shows the response before (dashed), the correction gain (amber) and the measured result (cyan).</figcaption></figure>
+<h4>Procedure</h4>
+<ol>
+  <li><b>Measure.</b> Press SINGLE with Apply to playback off. Flatness in band shows how uneven the response is.</li>
+  <li><b>Design.</b> Press <b>Design from this run</b>. The correction is saved in <code>corrections\</code>, its gain appears in amber on the response plot, and Apply to playback switches on.</li>
+  <li><b>Verify.</b> Press SINGLE again without moving anything. The excerpt is now played through the correction. Compare Flatness in band with Flatness before.</li>
+  <li><b>Export.</b> Press <b>Save corrected WAV...</b> to write a corrected copy of the whole song. A file dialog opens in the <code>corrected\</code> folder with the name "<i>song</i> (corrected).wav". Play that file with any player.</li>
+</ol>
+<p>The line under Apply to playback names the correction in hand, with its band and limits. It reads "none: run, then design" until one is designed or loaded, and until then Apply to playback and Save corrected WAV... are greyed out.</p>
+<h4>Seeing what a correction does</h4>
+<p>Press <b>View corrections...</b> in the Correction group. A separate window shows the gain of a correction against frequency: how many decibels it adds or takes away at each frequency. That curve is the whole correction. Nothing else is done to the file except one overall level trim.</p>
+<figure><img src="images/correction_viewer.png" alt="The correction viewer with the left and right corrections overlaid"><figcaption>The correction viewer with the left and right LRS+ corrections overlaid. The flat top between 1 and 1.6 kHz is the 6 dB boost limit. Outside the shaded band the gain is 0 dB: the file is left alone there.</figcaption></figure>
+<div class="scroll"><table>
+  <tr><th>Part of the window</th><th>Meaning</th></tr>
+  <tr><td>The list</td><td>Every correction available: the one in hand, the one the run on screen was played through, and those saved in <code>corrections\</code>, newest first. Tick the ones to show. Each entry is written in the colour of its curve, so the list is also the key. Rest the pointer on an entry for its details.</td></tr>
+  <tr><td>The plot</td><td>Gain in dB against frequency, 20 Hz to 20 kHz. The white line is 0 dB, no change.</td></tr>
+  <tr><td>The line under the plot</td><td>Move the pointer over the plot: it reads the frequency and the gain of every ticked correction there.</td></tr>
+  <tr><td>Band and limits</td><td>Shades the band the first ticked correction acts in and marks its boost and cut limits with dotted lines.</td></tr>
+  <tr><td>Measured response (dashed)</td><td>Adds the response each correction was designed from, relative to its target level. The correction is its mirror image, except where a limit stops it.</td></tr>
+  <tr><td>The text at lower left</td><td>Details of the selected entry: when it was made and from which run, its band, smoothing and limits, and the evenness of the response before and as predicted after. For a corrected run on screen it also gives the level trim.</td></tr>
+</table></div>
+<ul>
+  <li><b>Is the correction only a matter of frequency?</b> Yes. It is one fixed filter per speaker, fully described by this gain curve. The filter is minimum phase, so the phase shift that goes with it follows from the gain and is not a separate adjustment. It does not depend on how loud the music is and it does not change over time.</li>
+  <li><b>Labels.</b> A correction designed from a run made with Channel set to Left or Right is labelled with that name. Earlier ones are listed by file name.</li>
+</ul>
+<h4>Choosing the settings</h4>
+<div class="scroll"><table>
+  <tr><th>Setting</th><th>How to choose it</th></tr>
+  <tr><td>Band</td><td>Set it before pressing Design. The correction acts only inside it. Keep the low limit above the frequency where the speaker's output falls away, or the correction will spend its boost there.</td></tr>
+  <tr><td>Max boost</td><td>Set it before pressing Design. Start at the default of 12 dB. If the corrected playback sounds strained, or Residual gets clearly worse, lower it to 6 dB and design again from an uncorrected run.</td></tr>
+  <tr><td>Start at, Length</td><td>Design from at least 30 s of music that covers the whole band. A passage with little bass or little treble measures those regions poorly.</td></tr>
+  <tr><td>Passes</td><td>1 is enough for designing and verifying a correction.</td></tr>
+</table></div>
+<h4>Comparing by ear</h4>
+<p>Untick Apply to playback and press SINGLE to hear the excerpt as it is; tick it and press SINGLE to hear it corrected. Both go through the same output in exclusive mode. The corrected version is usually quieter by the Level trim and by whatever the cuts remove, so allow for the level difference when judging.</p>
+<h4>Using a correction again</h4>
+<ul>
+  <li><b>On another song.</b> A correction belongs to the setup, not to the song. Put another WAV file in the file box and press Save corrected WAV... again.</li>
+  <li><b>For stereo listening.</b> Measure and design a correction for each speaker separately (Channel: Left, then Right), without moving the microphone. Save corrected WAV... applies the one correction in hand to every channel, so for two speakers use the <code>export</code> command in section 11, which gives each channel its own.</li>
+  <li><b>In a later session.</b> Press <b>Load...</b> and pick a file from <code>corrections\</code>. Opening a corrected capture with Load capture... also brings in the correction it was made with, if none is in hand.</li>
+  <li><b>After anything has moved.</b> Do not reuse it. Measure and design again.</li>
+  <li><b>Designing again.</b> Design from this run always designs for the chain itself, whether or not the run on screen was corrected, so the new correction replaces the old one. To refine a correction, design from an uncorrected run with different settings.</li>
+</ul>
+<h4>If the corrected run is not better</h4>
+<div class="scroll"><table>
+  <tr><th>What you see</th><th>Likely cause</th><th>What to do</th></tr>
+  <tr><td>Flatness in band is amber and no lower than Flatness before</td><td>The setup changed between the design run and this one, or the correction came from a different setup</td><td>Measure and design again without moving anything.</td></tr>
+  <tr><td>Flatness improved but Residual is several dB worse</td><td>The boost is driving the speaker too hard, or moving energy to where the room reverberates longer</td><td>Lower Max boost, or raise the low limit of the Band, and design again.</td></tr>
+  <tr><td>CH2 peak has dropped below &minus;20 dBFS</td><td>The cuts and the level trim made the playback quieter</td><td>Raise the system volume and repeat both runs at the new setting.</td></tr>
+  <tr><td>The correction gain sits on its limit over a wide range</td><td>The speaker has little output there</td><td>Narrow the Band to leave that range out.</td></tr>
+</table></div>
+<p>The Correction group is at the bottom of the control panel, shown in the Controls figure above.</p>
+<div>
+  <div class="scroll"><table>
+    <tr><th>Control</th><th>Meaning</th></tr>
+    <tr><td>Design from this run</td><td>Designs a correction from the run on screen, using the Band setting, and saves it. Designing from a corrected run gives a fresh correction for the chain; it replaces the earlier one and is not added to it.</td></tr>
+    <tr><td>Max boost</td><td>The largest boost allowed, 12 dB by default. Cut is limited to 24 dB. Lower the boost if the speaker strains.</td></tr>
+    <tr><td>Apply to playback</td><td>When ticked, SINGLE and Simulated chain play the excerpt through the correction in hand.</td></tr>
+    <tr><td>Save corrected WAV...</td><td>Writes a corrected copy of the song in the file box: the whole song, every channel through the same filter, at the file's own sample rate and bit depth. The original is not changed.</td></tr>
+    <tr><td>Load...</td><td>Loads a saved correction, or the correction carried by a corrected capture.</td></tr>
+    <tr><td>View corrections...</td><td>Opens the correction viewer: gain against frequency for any correction, several overlaid if wanted. See "Seeing what a correction does" above.</td></tr>
+  </table></div>
+</div>
+<figure><img src="images/music_correction.png" alt="Response before and after correction"><figcaption><b>Response plot with a correction.</b> Dashed: the smoothed response the correction was designed from. Amber: the correction gain, 0 dB outside the band. Cyan: this run. In a corrected run the cyan curve is measured from the original music to the recording, so it shows what the listener gets.</figcaption></figure>
+<div class="side">
+  <figure style="margin-top:0"><img src="images/panel_music_corrected.png" alt="Readouts of a corrected run"><figcaption>Readouts of a corrected run.</figcaption></figure>
+  <div class="scroll"><table>
+    <tr><th>Readout</th><th>Meaning</th></tr>
+    <tr><td>Applied in this run</td><td>Whether the excerpt was played through a correction.</td></tr>
+    <tr><td>Flatness in band</td><td>RMS deviation of the 1/6-octave smoothed response from its own mean, inside the Band, every octave counted equally. 0 dB is perfectly flat.</td></tr>
+    <tr><td>Flatness before</td><td>The same figure for the run the correction was designed from.</td></tr>
+    <tr><td>Level trim</td><td>How much the corrected excerpt was turned down so that its peaks stay at the Peak level.</td></tr>
+  </table></div>
+</div>
+<h4>How the correction is designed</h4>
+<ul>
+  <li><b>Smoothed first.</b> The measured response is averaged over 1/6 octave. Narrow notches come from reflections at one microphone position and move when the microphone does, so they are left alone.</li>
+  <li><b>Limited.</b> Boost and cut are capped. A speaker cannot produce output it does not have, and boosting a deep hole only adds distortion.</li>
+  <li><b>Inside the band only.</b> The gain fades to 0 dB over half an octave beyond each band edge.</li>
+  <li><b>Minimum phase.</b> The filter has no pre-ringing and adds no delay.</li>
+  <li><b>Level.</b> The target is the median level in the band, so about half the band is boosted and half is cut. If the result would exceed the original peak level it is turned down, and the amount is shown as Level trim.</li>
+</ul>
+<h4>Worked example</h4>
+<div class="scroll"><table>
+  <tr><th>Laptop speaker to fifine microphone, 30 s excerpt</th><th>Before</th><th>With correction</th></tr>
+  <tr><td>Flatness in band, 200 Hz to 8 kHz</td><td>6.3 dB rms</td><td>0.6 dB rms</td></tr>
+  <tr><td>Correction gain used</td><td></td><td>&minus;7.8 to +12.0 dB</td></tr>
+  <tr><td>Level trim</td><td></td><td>&minus;2.7 dB</td></tr>
+  <tr><td>Recorded level, CH2 rms</td><td>&minus;36.9 dBFS</td><td>&minus;42.0 dBFS</td></tr>
+  <tr><td>Residual, standard model</td><td>&minus;18.5 dB</td><td>&minus;14.7 dB</td></tr>
+</table></div>
+<div class="scroll"><table>
+  <tr><th>LRS+ through the receiver, fifine at the listening position, boost limited to 6 dB</th><th>Left</th><th>Right</th></tr>
+  <tr><td>Flatness in band, before</td><td>4.1 dB rms</td><td>4.4 dB rms</td></tr>
+  <tr><td>Flatness in band, with correction</td><td>1.3 dB rms</td><td>1.9 dB rms</td></tr>
+  <tr><td>Correction gain used</td><td>&minus;5.2 to +6.0 dB</td><td>&minus;4.1 to +6.0 dB</td></tr>
+  <tr><td>Level trim</td><td>&minus;0.9 dB</td><td>&minus;1.1 dB</td></tr>
+  <tr><td>Residual, long model, before / with correction</td><td>&minus;34.2 / &minus;33.5 dB</td><td>&minus;34.7 / &minus;32.7 dB</td></tr>
+</table></div>
+<p>On the real speakers the correction added no measurable distortion: the long-model residual stayed within 2 dB. Both speakers share a dip around 1.1 kHz at this microphone position; the 6 dB limit filled about half of it. A first corrected run on the right read &minus;24.8 dB because something moved in the room; the repeat with the room still read &minus;32.7 dB.</p>
+<ul>
+  <li><b>Flatness is not free.</b> Cutting the peaks of this speaker's response and trimming the level made the result about 5 dB quieter.</li>
+  <li><b>The residual rose relative to the recording.</b> The correction boosts 200 to 500 Hz by up to 12 dB, which works a small speaker harder and shifts the balance towards frequencies where a room reverberates longer. Which of the two dominates has not been established.</li>
+  <li><b>It holds for one setup.</b> A correction belongs to the speaker, the room, and the microphone position it was measured at. Measure again after anything moves.</li>
+  <li><b>The microphone's own response is in it.</b> With an uncalibrated microphone, the correction also "corrects" the microphone's errors. Calibration files are not applied yet.</li>
+  <li><b>Playing the corrected file.</b> Measurements here use WASAPI exclusive mode, which bypasses the Windows mixer and any sound enhancements. An ordinary player usually does not, so enhancements that are switched on will act on top of the correction.</li>
+</ul>
+
+<h3 id="music-reading">Reading the result</h3>
+<ul>
+  <li><b>What the residual contains.</b> Speaker distortion, noise, room reverberation longer than about 170 ms, and any processing in the playback chain that changes with the signal. The Residual breakdown readouts separate them; see "Splitting the residual" above.</li>
+  <li><b>Checking whether it is noise.</b> Run two passes and read Not repeatable. On a single pass, compare the residual and idle noise curves on the band plot. In the laptop test the residual sat 8 to 15 dB above the noise from 800 Hz to 6 kHz, and did not change when the level was raised 5 dB.</li>
+  <li><b>The room matters.</b> The same speaker, microphone and music gave a standard residual of &minus;21 dB in one room and &minus;16 to &minus;18 dB in another. Compare runs only when the room and positions are the same.</li>
+  <li><b>Laptop speakers are not the target.</b> Their built-in protection and enhancement processing is part of what was measured. Figures from the laptop say the pipeline works; they say nothing about the LRS+.</li>
+</ul>
+
+<h2 id="limits">16. Current limits</h2>
+<ul>
+  <li><b>This release covers synchronization, music comparison and linear correction.</b> Correction of the repeatable non-linear remainder (pre-distortion) and calibrated sound-pressure measurement are later modules.</li>
+  <li><b>The stream integrity test covers playback, in clock synchronization mode.</b> A music run has no such verdict; there, lost audio shows as an Explained figure far below 90%. Lost audio on the recording side has not been seen and is not tested for separately.</li>
+  <li><b>Slow timing wander is followed in music runs only.</b> In clock synchronization mode it appears as a smooth curve in the marker timing residual; the piecewise display follows it there, but the linear fit and the Residual readout do not.</li>
+  <li><b>Playback in exclusive mode is fed by polling with a 200 ms buffer.</b> The event-driven method lost audio on the Outlaw RR2160 Mk II's USB input without reporting an error.</li>
+  <li><b>Microphone calibration files are not applied yet.</b> Levels are relative to digital full scale, not sound pressure.</li>
+  <li><b>One input channel is analysed.</b> A stereo microphone is recorded in full, and the first channel is used.</li>
+  <li><b>In clock synchronization mode, dropout handling has been tested in simulation only.</b> Real dropped samples have so far been seen, and corrected, only in music runs.</li>
+  <li><b>The device lists are read once at startup.</b></li>
+</ul>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,72 @@
+# Speaker_Correction
+
+Loudspeaker measurement and correction with a USB microphone and no shared clock.
+The software package is called `speakercal`.
+
+A laptop plays a signal through a playback device (for example a receiver on USB)
+and records the result with a USB microphone. The two devices run on separate
+clocks, so the software first works out how the clocks relate, then compares
+the recording with what was played.
+
+## What it does
+
+- **Clock check.** Plays marker chirps and tones, fits the two clocks to well under
+  a microsecond, and gives a pass or fail verdict on whether the audio arrived intact.
+- **Music run.** Plays an excerpt of a song, removes clock drift, dropped samples and
+  slow timing wander, and reports how much of the recording a linear model explains.
+- **Residual breakdown.** Separates what is left into late reverberation, the part
+  that does not repeat between passes, and a repeatable remainder.
+- **Linear correction.** Designs an equaliser from a measured run, verifies it by
+  measurement, and writes corrected copies of songs, one correction per speaker.
+
+The full description is in **`speakercal User Manual.html`** (open it in a browser).
+
+## Setup
+
+Windows, Python 3.12. From a PowerShell window in this folder:
+
+```powershell
+py -3.12 -m venv .venv
+& ".\.venv\Scripts\python.exe" -m pip install -r requirements.txt
+```
+
+## Running
+
+```powershell
+# the front panel
+& ".\.venv\Scripts\python.exe" -m speakercal.scope_ui
+
+# list audio devices
+& ".\.venv\Scripts\python.exe" -m speakercal.cli devices
+
+# the tests (simulated chain only, no audio hardware needed)
+& ".\.venv\Scripts\python.exe" -m pytest tests -q
+```
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `speakercal/` | The software: audio I/O, clock sync, music analysis, correction, front panel |
+| `tests/` | Automated tests against a simulated speaker, room and clock |
+| `docs/`, `tools/` | Source of the manual and the scripts that rebuild it |
+| `speakercal User Manual.html` | The built manual, pictures embedded |
+| `corrections/` | Saved corrections (small files: a gain curve and how it was made) |
+| `screenshots/` | Screenshots of measurement runs |
+| `signal_flow - *.html` | Diagrams of three hardware setups that were considered |
+
+## Not in the repository
+
+- `captures/`: the raw recordings of each run. They are large and contain excerpts
+  of commercial music.
+- `corrected/`: corrected copies of whole songs.
+- `.venv/`: the Python environment; recreate it with the commands above.
+
+`tools/make_manual_images.py` renders some of the manual's pictures from files in
+`captures/`. Without them it skips those pictures and keeps the existing ones.
+
+## Hardware used so far
+
+Outlaw RR2160 Mk II receiver on USB, Magnepan LRS+ speakers, and a fifine USB
+microphone standing in for a calibrated measurement microphone. Microphone
+calibration files are not applied yet, so levels are relative, not absolute.
