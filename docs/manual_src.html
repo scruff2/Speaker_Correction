@@ -924,6 +924,7 @@
   <li><b>WAV files only.</b> Convert FLAC or MP3 to WAV first.</li>
   <li><b>The files are the same as the command's.</b> The window and the <code>export</code> command in section 11 run the same code; with the same pair they write identical files.</li>
 </ul>
+<p>A correction can also be designed from a sweep instead of a music run. <a href="#sweep-vs-music">Sweep or music</a> in section 16 sets out what each does better.</p>
 <h4>Choosing the settings</h4>
 <div class="scroll"><table>
   <tr><th>Setting</th><th>How to choose it</th></tr>
@@ -1017,7 +1018,7 @@
 </ul>
 
 <h2 id="sweep">16. Sweep mode</h2>
-<p>Select <b>Sweep</b> in the Mode box. This mode plays a sine tone that rises from 20 Hz to 20 kHz, each octave taking the same time, framed by the usual marker chirps. From the recording it works out the impulse response of the chain, and from that three things a music run cannot give: the speaker without the room, the timing of each reflection, and harmonic distortion.</p>
+<p>Select <b>Sweep</b> in the Mode box. This mode plays a sine tone that rises from 20 Hz to 20 kHz, each octave taking the same time, framed by the usual marker chirps. From the recording it works out the impulse response of the chain, and from that three things a music run cannot give: the speaker without the room, the timing of each reflection, and harmonic distortion. For how a correction designed here compares with one designed from music, see <a href="#sweep-vs-music">Sweep or music</a>.</p>
 <figure><img src="images/full_sweep.png" alt="Front panel in sweep mode"><figcaption>Sweep mode on the simulated chain, which has two reflections (1.3 ms and 4.1 ms after the direct sound) and a known amount of distortion. The gate is set to 1 ms, just short of the first reflection.</figcaption></figure>
 
 <h3>Level and your speakers</h3>
@@ -1032,6 +1033,7 @@
 
 <h3>Making a sweep</h3>
 <ol>
+  <li><b>Run the clock check first</b> (Clock synchronization mode, SINGLE) if the microphone has been plugged in or moved since the last good run. A sweep cannot be repaired afterwards if the timing was unsteady; a clean check takes 12 seconds.</li>
   <li><b>Select the mode</b> and check Output, Channel and Input. Measure one speaker at a time.</li>
   <li><b>Leave Length at 8 s and Level at &minus;30 dBFS</b> for the first pass.</li>
   <li><b>Keep the room quiet and press SINGLE.</b> The run takes about 15 seconds.</li>
@@ -1086,10 +1088,37 @@
   <li><b>Checked against known answers.</b> On the simulated chain the response with the room is recovered to within 0.5 dB, the gated response matches the speaker without its reflections to within 0.5 dB, and second-harmonic distortion matches the built-in non-linearity to within 1.5 dB. A correction designed from a sweep agrees with one designed from music to within 0.5 dB rms.</li>
 </ul>
 
+<h3 id="sweep-vs-music">Sweep or music: which to design a correction from</h3>
+<p>Both methods end in the same thing: a response with the room, smoothed to 1/6 octave, handed to the same design step with the same band and limits. They differ in how well they measure that response, in what else they tell you, and in what can go wrong.</p>
+<div class="tablewrap"><table>
+  <tr><th></th><th>Sweep</th><th>Music run</th></tr>
+  <tr><td>Coverage of the band</td><td><span class="ok">Even.</span> Every frequency from 20 Hz to 20 kHz is played, each octave for the same time.</td><td>Whatever the song holds. A band the excerpt hardly uses is measured poorly; the coherence plot shows where.</td></tr>
+  <tr><td>Dependence on the song</td><td><span class="ok">None.</span></td><td>Small but real. Two songs on the left LRS+ gave corrections 0.43 dB rms apart, 1.3 dB at worst.</td></tr>
+  <tr><td>Repeatability</td><td><span class="ok">0.1 to 0.2 dB rms</span> between two sweeps three hours apart, nothing moved.</td><td><span class="ok">0.08 dB rms</span> for the same excerpt twice.</td></tr>
+  <tr><td>Time on the speakers</td><td>About 15 s.</td><td>30 to 90 s, more with two passes.</td></tr>
+  <tr><td>The speaker without the room</td><td><span class="ok">Yes,</span> by gating the impulse response.</td><td>No.</td></tr>
+  <tr><td>Reflections</td><td><span class="ok">Yes:</span> the arrival time and level of each one.</td><td>Only their combined effect on the response.</td></tr>
+  <tr><td>Harmonic distortion</td><td><span class="ok">Yes,</span> by harmonic and against frequency, kept apart from the linear response.</td><td>Not by harmonic. The residual breakdown gives an upper limit on everything repeatable that the linear model misses, under real music.</td></tr>
+  <tr><td>Noise during the run</td><td>Steady noise is pushed down by the length of the sweep. A sudden noise (a door, a cough) leaves a mark in the impulse response: repeat the sweep.</td><td><span class="ok">Averaged</span> over the whole excerpt; a second pass measures it.</td></tr>
+  <tr><td>Dropped samples</td><td><span class="amber">Fatal.</span> The run is refused and must be repeated.</td><td><span class="ok">Found and corrected,</span> with about 1.4 s around each break left out.</td></tr>
+  <tr><td>Slow timing wander</td><td><span class="amber">Not followed.</span> On the simulated chain a wander of &plusmn;10 &micro;s left the response within 0.7 dB.</td><td><span class="ok">Followed and removed.</span></td></tr>
+  <tr><td>An unsteady microphone clock</td><td><span class="amber">The run is refused.</span></td><td>Slow changes are followed; fast jitter raises the residual but the run is still analysed.</td></tr>
+  <tr><td>Load on the speakers</td><td><span class="amber">All the power at one frequency at a time,</span> several seconds in the tweeter range. Hence the &minus;20 dBFS ceiling and the treble relief.</td><td><span class="ok">The spread of power music has,</span> at the level you listen at.</td></tr>
+  <tr><td>Room quiet needed</td><td>More, because of the level ceiling. On the LRS+ a &minus;30 dBFS sweep left the distortion readings on the noise line; &minus;20 dBFS was enough.</td><td>Less.</td></tr>
+  <tr><td>Checking a correction</td><td>Not available. A sweep cannot be played through a correction.</td><td><span class="ok">Apply to playback</span> measures the corrected result directly.</td></tr>
+  <tr><td>To listen to</td><td>A test signal.</td><td>Music.</td></tr>
+</table></div>
+<ul>
+  <li><b>What they share.</b> Either correction is for one microphone position, with the room included and with the microphone's own response folded in until a calibrated microphone is used. Position matters more than method: moving the microphone slightly changed the LRS+ response by about 2 dB rms, while on the simulated chain the two methods agree to 0.5 dB rms. On the LRS+ the two methods have not been compared at one position; the microphone was moved between the music runs and the sweeps.</li>
+  <li><b>Recommended use.</b> Run the clock check, then design the correction from a sweep with the microphone at the listening position, one speaker at a time. Use a music run with Apply to playback to confirm the result, and for the residual breakdown. If sweeps are refused and the clock check cannot be brought to a clean reading, design from a music run instead: it tolerates what a sweep does not.</li>
+</ul>
+
 <h3>What has and has not been tried</h3>
 <ul>
-  <li><b>Simulated chain and laptop speakers: yes.</b> On the laptop's own speakers and microphone, a sweep at &minus;30 dBFS was too quiet (direct sound 23 dB over noise); at &minus;20 dBFS it read 34 dB with all markers found and no stream errors.</li>
-  <li><b>The LRS+ through the receiver: not yet.</b> Nothing in this mode has been played on them.</li>
+  <li><b>Simulated chain and laptop speakers.</b> On the laptop's own speakers and microphone, a sweep at &minus;30 dBFS was too quiet (direct sound 23 dB over noise); at &minus;20 dBFS it read 34 dB with all markers found and no stream errors.</li>
+  <li><b>The LRS+ through the receiver, 2026-12-20,</b> with the fifine microphone at the listening position. At &minus;30 dBFS the direct sound was 36 dB over noise and every distortion reading lay on the noise line. At &minus;20 dBFS it was 54 dB over noise on both speakers, with Explained between 93% and 99.9% over four sweeps. A repeat three hours later matched to 0.1 dB rms (left) and 0.2 dB rms (right).</li>
+  <li><b>What those sweeps showed.</b> Both speakers have a reflection 4.1 ms after the direct sound, about 1.4 m of extra path. The dip near 1.1 kHz is still there with a 3 ms gate that shuts that reflection out, so it arises in the first 3 ms. The second harmonic at 100 Hz reads &minus;35 dB (left) and &minus;30 dB (right), well clear of the noise and the same on both occasions; from 200 Hz to 4 kHz the harmonics read &minus;50 to &minus;62 dB, mostly on the noise line. The microphone's own distortion is not known, so these figures are speaker and microphone together.</li>
+  <li><b>Two sweeps were refused that day</b> while the microphone's clock was running free (see the fifine entry in section 17). The clock check takes 12 seconds and would have shown it first.</li>
 </ul>
 
 <h2 id="limits">17. Current limits</h2>
