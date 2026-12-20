@@ -18,6 +18,9 @@ the recording with what was played.
   that does not repeat between passes, and a repeatable remainder.
 - **Linear correction.** Designs an equaliser from a measured run, verifies it by
   measurement, and writes corrected copies of songs, one correction per speaker.
+- **Sweep.** Plays a logarithmic sine sweep and works out the impulse response: the
+  speaker without the room (gated), the timing of reflections, and harmonic
+  distortion. The sweep level is capped in the software at -20 dBFS.
 
 The full description is in **`speakercal User Manual.html`** (open it in a browser).
 

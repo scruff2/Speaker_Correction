@@ -1,0 +1,356 @@
+"""Sweep measurement: a logarithmic sine sweep, and what it reveals.
+
+A sine sweeps upward so that every octave takes the same time. Dividing the
+recording's spectrum by the sweep's gives the impulse response of the chain,
+and three things can be read from it that a music run cannot give:
+
+the speaker without the room   the direct sound arrives first and each
+                               reflection at its own delay, so cutting the
+                               impulse response off before the first
+                               reflection (the gate) leaves the speaker alone
+every frequency, on purpose    the sweep puts the same energy into each
+                               octave, whatever the music would have held
+harmonic distortion            with a logarithmic sweep the n-th harmonic is
+                               the same sweep moved earlier by a fixed time,
+                               L * ln(n), so each harmonic lands at its own
+                               place ahead of the impulse response and can be
+                               cut out and measured on its own
+
+Levels are limited in the code, not left to care. A sweep puts all its power
+into one frequency at a time and holds the tweeter range for seconds, so:
+
+* the level cannot be set above MAX_SWEEP_DBFS,
+* the default is 30 dB below full scale,
+* the level is reduced through the treble (treble relief), which costs no
+  accuracy because the analysis divides by the sweep that was actually played.
+
+The playback device and the microphone run on separate clocks. The sweep is
+framed by the same marker chirps as a music run; the clock fitted to them
+puts the recording on the playback timebase before anything is divided.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+from scipy.fft import irfft, next_fast_len, rfft, rfftfreq
+from scipy.signal import butter, hilbert, sosfiltfilt
+
+from .correct import flatness_db, log_grid, smooth_fractional_octave, smoothed_response_db
+from .music import build_music_schedule
+from .signals import MarkerSpec, Schedule, db_to_lin, lin_to_db
+from .sync import ClockFit, MarkerHits, find_markers, fit_clock, retime
+
+MAX_SWEEP_DBFS = -20.0  # no sweep is built above this level
+DEFAULT_SWEEP_DBFS = -30.0
+MARKER_DBFS = -20.0  # the markers framing a sweep are quieter than in the other modes
+GAP_S = 1.0  # silence between the markers and the sweep, for the room to die away
+HARMONICS = (2, 3, 4, 5)
+ROOM_MS = 170.0  # response "with room": as much of the room as a music run's standard model sees
+NFFT = 65536
+
+
+@dataclass(frozen=True)
+class SweepSpec:
+    f1: float = 20.0
+    f2: float = 20000.0
+    dur: float = 8.0
+    level_dbfs: float = DEFAULT_SWEEP_DBFS
+    treble_relief_db: float = 6.0  # how much quieter the sweep is above relief_to_hz
+    relief_from_hz: float = 1500.0
+    relief_to_hz: float = 3000.0
+
+    def __post_init__(self):
+        if self.level_dbfs > MAX_SWEEP_DBFS + 1e-9:
+            raise ValueError(f"sweep level {self.level_dbfs:.0f} dBFS is above the limit of {MAX_SWEEP_DBFS:.0f} dBFS")
+        if not (0 < self.f1 < self.f2):
+            raise ValueError("the sweep must run upward between two positive frequencies")
+        if self.dur < 1.0:
+            raise ValueError("a sweep shorter than one second cannot separate the harmonics")
+        if self.treble_relief_db < 0:
+            raise ValueError("treble relief cannot be negative: it only ever lowers the level")
+
+    @property
+    def rate(self) -> float:
+        """L: the time the sweep takes to rise by a factor of e, in seconds."""
+        return self.dur / float(np.log(self.f2 / self.f1))
+
+    def advance(self, n: int) -> float:
+        """How far ahead of the impulse response the n-th harmonic lands, in seconds."""
+        return self.rate * float(np.log(n))
+
+    def amplitude(self, f) -> np.ndarray:
+        """Amplitude of the sweep as it passes frequency f (full scale = 1), fades not included."""
+        f = np.maximum(np.asarray(f, dtype=np.float64), 1e-9)
+        x = np.clip(np.log(f / self.relief_from_hz) / np.log(self.relief_to_hz / self.relief_from_hz), 0.0, 1.0)
+        relief = self.treble_relief_db * 0.5 * (1.0 - np.cos(np.pi * x))
+        return db_to_lin(self.level_dbfs) * 10.0 ** (-relief / 20.0)
+
+
+def sweep_signal(fs: int, spec: SweepSpec = SweepSpec()) -> np.ndarray:
+    """The sweep itself: f1 to f2, each octave taking the same time."""
+    if spec.f2 > 0.46 * fs:
+        raise ValueError(f"the sweep's top frequency must stay below {0.46 * fs:.0f} Hz at this sample rate")
+    n = int(round(spec.dur * fs))
+    t = np.arange(n) / fs
+    L = spec.rate
+    phase = 2.0 * np.pi * spec.f1 * L * (np.exp(t / L) - 1.0)
+    x = spec.amplitude(spec.f1 * np.exp(t / L)) * np.sin(phase)
+    fade_in, fade_out = int(0.10 * fs), int(0.02 * fs)
+    x[:fade_in] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(fade_in) / fade_in)
+    x[-fade_out:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(fade_out) / fade_out)
+    return x
+
+
+def build_sweep_schedule(fs: int = 48000, spec: SweepSpec = SweepSpec()) -> Schedule:
+    """Markers, silence, the sweep, silence, markers."""
+    return build_music_schedule(sweep_signal(fs, spec), fs, gap=GAP_S, marker_spec=MarkerSpec(level_dbfs=MARKER_DBFS))
+
+
+def _window(n: int, pre: int, rise: int, length: int, fall: int) -> np.ndarray:
+    """A window over n samples: up over `rise` ending at `pre`, flat, down over the last `fall` of `length`."""
+    w = np.zeros(n)
+    a, b = pre, min(n, pre + length)
+    w[a:b] = 1.0
+    r = min(rise, a)
+    if r > 0:
+        w[a - r : a] = 0.5 - 0.5 * np.cos(np.pi * (np.arange(r) + 0.5) / r)
+    f = min(fall, b - a)
+    if f > 0:
+        w[b - f : b] = 0.5 + 0.5 * np.cos(np.pi * (np.arange(f) + 0.5) / f)
+    return w
+
+
+@dataclass
+class SweepReport:
+    schedule: Schedule
+    spec: SweepSpec
+    fs: int
+    fs_rec: int
+    hits: MarkerHits
+    clock: ClockFit
+    t_ms: np.ndarray  # time axis of `ir`, milliseconds, 0 at the direct sound
+    ir: np.ndarray  # impulse response around the direct sound, peak scaled to 1
+    etc_db: np.ndarray  # its envelope in dB (energy-time curve), 0 dB at the peak
+    ir_full: np.ndarray  # the whole deconvolved response (circular: negative times at the end)
+    i0: int  # index of the direct sound in ir_full
+    f: np.ndarray  # linear frequency grid for the complex responses
+    h_room: np.ndarray  # response with the room (first ROOM_MS)
+    grid: np.ndarray  # log frequency grid for the curves below
+    room_db: np.ndarray
+    gated_db: np.ndarray  # NaN below valid_from_hz
+    gate_ms: float
+    valid_from_hz: float
+    hd_f: np.ndarray  # fundamental frequencies of the distortion curves
+    hd_db: dict  # harmonic number -> level relative to the fundamental, dB
+    thd_db: np.ndarray
+    hd_noise_db: np.ndarray  # what the noise alone would read as second harmonic
+    explained_pct: float
+    snr_db: float  # direct sound over the noise ahead of it in the impulse response
+    rec_peak: float
+    band: tuple = (200.0, 8000.0)
+    info: dict = field(default_factory=dict)
+
+    def flatness(self) -> float:
+        g, db = smoothed_response_db(self.f, self.h_room)
+        return flatness_db(g, db, self.band)
+
+    def hd_at(self, n: int, hz: float) -> float:
+        i = int(np.argmin(np.abs(self.hd_f - hz)))
+        v = self.hd_db[n][i] if n in self.hd_db else float("nan")
+        return float(v)
+
+    def summary(self) -> dict:
+        c = self.clock
+        thd_1k = float(self.thd_db[int(np.argmin(np.abs(self.hd_f - 1000.0)))]) if len(self.hd_f) else float("nan")
+        return {
+            "fs_play_hz": self.fs, "fs_rec_hz": self.fs_rec,
+            "sweep_s": self.spec.dur, "sweep_hz": [self.spec.f1, self.spec.f2],
+            "level_dbfs": self.spec.level_dbfs, "treble_relief_db": self.spec.treble_relief_db,
+            "markers_found": int(np.sum(self.hits.ok)), "markers_total": int(len(self.hits.ok)),
+            "drift_ppm": c.drift_ppm, "discontinuities": int(len(c.bad_intervals)),
+            "explained_pct": self.explained_pct,
+            "snr_db": self.snr_db,
+            "gate_ms": self.gate_ms, "valid_from_hz": self.valid_from_hz,
+            "band_hz": [float(self.band[0]), float(self.band[1])],
+            "flatness_db": self.flatness(),
+            "hd2_1k_db": self.hd_at(2, 1000.0), "hd3_1k_db": self.hd_at(3, 1000.0), "thd_1k_db": thd_1k,
+            "rec_peak_dbfs": float(lin_to_db(self.rec_peak)),
+            "clipped": bool(self.rec_peak >= 0.999),
+        }
+
+
+def gated_response_db(report_or_ir, i0: int, fs: int, gate_ms: float) -> tuple[np.ndarray, float]:
+    """Response of the speaker alone: the impulse response cut off gate_ms after the direct sound.
+
+    Returns the curve on the log grid (NaN below the lowest frequency a gate
+    of that length can resolve) and that frequency.
+    """
+    ir_full = report_or_ir.ir_full if hasattr(report_or_ir, "ir_full") else report_or_ir
+    n = len(ir_full)
+    pre = int(0.001 * fs)
+    length = max(8, int(round(gate_ms * 1e-3 * fs)))
+    seg = np.roll(ir_full, pre - i0)[: pre + length]
+    w = _window(len(seg), pre, pre // 2, length, max(2, length // 3))
+    spec = rfft(seg * w, NFFT)
+    f = rfftfreq(NFFT, 1.0 / fs)
+    grid = log_grid()
+    db = 10.0 * np.log10(np.maximum(smooth_fractional_octave(f, np.abs(spec) ** 2, grid, 12), 1e-30))
+    valid_from = 1500.0 / gate_ms  # 1.5 periods inside the gate
+    db = np.where(grid >= valid_from, db, np.nan)
+    return db, float(valid_from)
+
+
+def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: int, info: dict | None = None,
+                  gate_ms: float = 5.0, band: tuple[float, float] = (200.0, 8000.0)) -> SweepReport:
+    rec = np.asarray(rec, dtype=np.float64)
+    if rec.ndim == 2:
+        rec = rec[:, 0]
+    rec_peak = float(np.max(np.abs(rec))) if len(rec) else 0.0
+    if rec_peak < 1e-6:
+        raise ValueError("the recording is silent (digital zero): check that the microphone is not muted")
+    fs = schedule.fs
+    hits = find_markers(rec, fs_rec, schedule.marker, fs, schedule.marker_starts(), schedule.marker_spec)
+    clock = fit_clock(hits)
+    if len(clock.bad_intervals):
+        raise ValueError("samples were dropped or inserted during the sweep, so it cannot be analysed: repeat the run")
+
+    # The recording on the playback timebase: after this the sweep in it has the length it was played with.
+    aligned = retime(rec, fs_rec, fs, len(schedule.samples), clock.ratio, clock.run_offsets, clock.run_starts_play)
+    seg = next(s for s in schedule.segments if s.kind == "music")
+    x = schedule.samples[seg.start : seg.start + seg.length]
+    tail = int((GAP_S - 0.1) * fs)  # the room's tail after the sweep, stopping short of the closing markers
+    y = aligned[seg.start : seg.start + seg.length + tail]
+
+    # Deconvolution. The division is only meaningful where the sweep has energy, so it is tapered to
+    # nothing outside the swept range; a small constant keeps the division finite.
+    nfft = next_fast_len(2 * seg.length + tail)
+    ff = rfftfreq(nfft, 1.0 / fs)
+    X, Y = rfft(x, nfft), rfft(y, nfft)
+    inside = (ff >= spec.f1) & (ff <= spec.f2)
+    eps = (1e-3 * float(np.median(np.abs(X[inside])))) ** 2
+    lo_edge = np.clip(np.log(np.maximum(ff, 1e-9) / (spec.f1 * 0.8)) / np.log(1.25), 0.0, 1.0)
+    hi_edge = np.clip((0.5 * fs * 0.98 - ff) / max(0.5 * fs * 0.98 - spec.f2, 1.0), 0.0, 1.0)
+    taper = (0.5 - 0.5 * np.cos(np.pi * lo_edge)) * (0.5 - 0.5 * np.cos(np.pi * hi_edge))
+    H = taper * Y * np.conj(X) / (np.abs(X) ** 2 + eps)
+    ir_full = irfft(H, nfft)
+
+    # The direct sound: the largest peak near zero delay (the markers have already removed the path delay).
+    near = np.concatenate([np.arange(nfft - int(0.02 * fs), nfft), np.arange(0, int(0.05 * fs))])
+    env_near = np.abs(hilbert(ir_full[near]))
+    i0 = int(near[int(np.argmax(env_near))])
+    peak = float(np.max(env_near))
+
+    # Display: 5 ms before to 300 ms after the direct sound.
+    pre, post = int(0.005 * fs), int(0.300 * fs)
+    view = np.roll(ir_full, pre - i0)[: pre + post]
+    t_ms = (np.arange(len(view)) - pre) / fs * 1e3
+    etc_db = 20.0 * np.log10(np.maximum(np.abs(hilbert(view)), 1e-12) / peak)
+
+    # Noise ahead of the direct sound, in a stretch that holds no harmonic: after the second
+    # harmonic's own tail has died away and before the direct sound.
+    adv2 = spec.advance(2)
+    len2 = min(0.3, 0.5 * adv2)  # window given to the second harmonic
+    n_len = max(int(0.01 * fs), int(min(0.3, adv2 - len2 - 0.05) * fs))
+    noise_at = i0 - int(round((adv2 - len2 - 0.02) * fs))
+    noise_seg = np.roll(ir_full, -noise_at)[:n_len]
+    snr_db = float(20.0 * np.log10(peak / (np.sqrt(np.mean(noise_seg**2)) + 1e-30)))
+
+    # Response with the room, on the same footing as a music run's standard model.
+    f = rfftfreq(NFFT, 1.0 / fs)
+    p1 = int(0.002 * fs)
+    room_len = int(ROOM_MS * 1e-3 * fs)
+    room_seg = np.roll(ir_full, p1 - i0)[: p1 + room_len]
+    h_room = rfft(room_seg * _window(len(room_seg), p1, p1 // 2, room_len, room_len // 4), NFFT)
+    grid = log_grid()
+    room_db = 10.0 * np.log10(np.maximum(smooth_fractional_octave(f, np.abs(h_room) ** 2, grid, 12), 1e-30))
+    swept = (grid >= spec.f1 * 1.2) & (grid <= spec.f2 / 1.05)
+    room_db = np.where(swept, room_db, np.nan)
+    gated_db, valid_from = gated_response_db(ir_full, i0, fs, gate_ms)
+    gated_db = np.where(swept, gated_db, np.nan)
+
+    # Harmonics. The n-th lands L*ln(n) ahead of the direct sound. Each is cut out with a window that
+    # stops short of the next one down, and compared with the fundamental seen through an equal window.
+    def spectrum_power(start: int, length: int) -> np.ndarray:
+        s = np.roll(ir_full, p1 - start)[: p1 + length]
+        return np.abs(rfft(s * _window(len(s), p1, p1 // 2, length, length // 4), NFFT)) ** 2
+
+    hd_f = grid[(grid >= max(spec.f1 * 2.0, 40.0)) & (grid <= spec.f2 / 2.0)]
+    hd_db: dict[int, np.ndarray] = {}
+    total = np.zeros(len(hd_f))
+    hd_noise_db = np.full(len(hd_f), np.nan)
+    amp0 = spec.amplitude(hd_f)
+    for n in HARMONICS:
+        gap = spec.advance(n) - spec.advance(n - 1)
+        length = int((len2 if n == 2 else min(0.3, 0.8 * gap)) * fs)
+        if length < int(0.02 * fs):
+            continue
+        fund = smooth_fractional_octave(f, spectrum_power(i0, length), hd_f, 6) * amp0**2
+        fund_noise = smooth_fractional_octave(f, spectrum_power(noise_at, min(length, n_len)), hd_f, 6) * amp0**2
+        harm_f = hd_f * n
+        # Stop short of the top of the sweep: there the division is tapered off and reads wildly.
+        # And only where the fundamental itself stands 10 dB clear of the noise: a ratio to a
+        # fundamental the speaker barely produces (deep bass from a small speaker) means nothing.
+        ok = (harm_f <= 0.8 * spec.f2) & (fund > 10.0 * fund_noise)
+        g_n = smooth_fractional_octave(f, spectrum_power(i0 - int(round(spec.advance(n) * fs)), length), harm_f, 6)
+        ratio = g_n * spec.amplitude(harm_f) ** 2 / np.maximum(fund, 1e-30)
+        hd_db[n] = np.where(ok, 10.0 * np.log10(np.maximum(ratio, 1e-30)), np.nan)
+        total += np.where(ok, ratio, 0.0)
+        if n == 2:
+            g_noise = smooth_fractional_octave(f, spectrum_power(noise_at, min(length, n_len)), harm_f, 6)
+            noise_ratio = g_noise * spec.amplitude(harm_f) ** 2 / np.maximum(fund, 1e-30)
+            hd_noise_db = np.where(ok, 10.0 * np.log10(np.maximum(noise_ratio, 1e-30)), np.nan)
+    thd_db = np.where(total > 0, 10.0 * np.log10(np.maximum(total, 1e-30)), np.nan)
+
+    # How much of the recording the linear response accounts for, inside the band. A stream that
+    # loses audio, or a badly overdriven speaker, shows here.
+    lin_len = int(0.8 * fs)
+    lin_seg = np.zeros(nfft)
+    seg_view = np.roll(ir_full, p1 - i0)[: p1 + lin_len] * _window(p1 + lin_len, p1, p1 // 2, lin_len, lin_len // 8)
+    lin_seg[: p1 + lin_len] = seg_view
+    y_lin = irfft(X * rfft(np.roll(lin_seg, -p1), nfft), nfft)[: len(y)]
+    sos = butter(4, [band[0], band[1]], btype="band", fs=fs, output="sos")
+    yb, eb = sosfiltfilt(sos, y), sosfiltfilt(sos, y - y_lin)
+    explained = 100.0 * (1.0 - float(np.sum(eb**2)) / max(float(np.sum(yb**2)), 1e-30))
+
+    return SweepReport(
+        schedule=schedule, spec=spec, fs=fs, fs_rec=fs_rec, hits=hits, clock=clock,
+        t_ms=t_ms, ir=view / peak, etc_db=etc_db, ir_full=ir_full, i0=i0,
+        f=f, h_room=h_room, grid=grid, room_db=room_db, gated_db=gated_db,
+        gate_ms=float(gate_ms), valid_from_hz=valid_from,
+        hd_f=hd_f, hd_db=hd_db, thd_db=thd_db, hd_noise_db=hd_noise_db,
+        explained_pct=explained, snr_db=snr_db, rec_peak=rec_peak, band=band, info=dict(info or {}),
+    )
+
+
+def regate(report: SweepReport, gate_ms: float) -> None:
+    """Change the gate of a report in place, without analysing the recording again."""
+    db, valid_from = gated_response_db(report.ir_full, report.i0, report.fs, gate_ms)
+    swept = (report.grid >= report.spec.f1 * 1.2) & (report.grid <= report.spec.f2 / 1.05)
+    report.gated_db = np.where(swept, db, np.nan)
+    report.gate_ms, report.valid_from_hz = float(gate_ms), valid_from
+
+
+def save_sweep_capture(folder: Path, spec: SweepSpec, fs: int, rec: np.ndarray, fs_rec: int,
+                       summary: dict, info: dict) -> Path:
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"sweep_{datetime.now().strftime('%Y%m%d_%H%M%S')}.npz"
+    np.savez_compressed(
+        path, kind="sweep", sweep_spec=json.dumps(asdict(spec)), fs=fs,
+        rec=np.asarray(rec, dtype=np.float32), fs_rec=fs_rec,
+        summary=json.dumps(summary), info=json.dumps(info, default=str),
+    )
+    return path
+
+
+def load_sweep_capture(path: Path, gate_ms: float = 5.0, band: tuple[float, float] = (200.0, 8000.0)) -> SweepReport:
+    d = np.load(Path(path), allow_pickle=False)
+    spec = SweepSpec(**json.loads(str(d["sweep_spec"])))
+    fs = int(d["fs"])
+    info = json.loads(str(d["info"]))
+    info["loaded_from"] = str(path)
+    return analyze_sweep(build_sweep_schedule(fs, spec), spec, d["rec"], int(d["fs_rec"]), info, gate_ms, band)

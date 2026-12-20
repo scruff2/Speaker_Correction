@@ -102,6 +102,7 @@
     <li><a href="#accept">Checking a new microphone</a></li>
     <li><a href="#trouble">Troubleshooting</a></li>
     <li><a href="#music">Music run mode</a></li>
+    <li><a href="#sweep">Sweep mode</a></li>
     <li><a href="#limits">Current limits</a></li>
   </ol>
 </nav>
@@ -115,6 +116,7 @@
   <tr><td>Play a song and see how closely the recording follows it</td><td>Music run mode</td><td><a href="#music-run">Making a music run</a></td></tr>
   <tr><td>Find out how much of the difference is room, noise or possible distortion</td><td>Music run mode, two passes</td><td><a href="#music-split">Splitting the residual</a></td></tr>
   <tr><td>Flatten the frequency response and write a corrected copy of a song</td><td>Music run mode, Correction group</td><td><a href="#music-correct">Applying a correction</a></td></tr>
+  <tr><td>See the speaker without the room, find reflections, or measure harmonic distortion</td><td>Sweep mode</td><td><a href="#sweep">Section 16</a></td></tr>
 </table></div>
 
 <h2 id="overview">1. Overview</h2>
@@ -255,7 +257,7 @@
   <figcaption>The front panel in clock synchronization mode after a real acquisition: laptop speakers recorded by the fifine USB microphone.</figcaption>
 </figure>
 <ol class="keyed">
-  <li><b>Mode.</b> Clock synchronization (this section) or Music run (section 15). The Devices group is shared; everything below it, the plots and the readouts change with the mode.</li>
+  <li><b>Mode.</b> Clock synchronization (this section), Music run (section 15) or Sweep (section 16). The Devices group is shared; everything below it, the plots and the readouts change with the mode.</li>
   <li><b>Devices.</b> Output device, output channel, input device, and exclusive mode.</li>
   <li><b>Stimulus.</b> Sample rate, number and spacing of markers, tone frequency and levels.</li>
   <li><b>Acquire.</b> SINGLE plays and records. Simulated chain needs no hardware. Load capture reopens a saved run.</li>
@@ -549,6 +551,17 @@
   <tr><td><code>--smooth</code></td><td>6</td><td>Smoothing of the measured response, 1/N octave</td></tr>
 </table></div>
 <p>To play an excerpt through a saved correction and measure the result, add <code>--correction "corrections\correction_....npz"</code> to the <code>music</code> command.</p>
+<h3>Sweep</h3>
+<p>This plays a sine sweep and reports the response, the speaker-alone response and the harmonic distortion. It is the command-line form of Sweep mode, section 16.</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli sweep --out RR2160 --in fifine --channel 0</code></pre>
+<div class="scroll"><table>
+  <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>--dur</code></td><td>8</td><td>Length of the sweep, s</td></tr>
+  <tr><td><code>--level</code></td><td>&minus;30</td><td>Sweep level in dBFS. A value above &minus;20 is refused and nothing is played.</td></tr>
+  <tr><td><code>--relief</code></td><td>6</td><td>How much quieter the sweep is above 3 kHz, dB</td></tr>
+  <tr><td><code>--gate</code></td><td>5</td><td>Gate for the speaker-alone response, ms</td></tr>
+  <tr><td><code>--out</code>, <code>--in</code>, <code>--channel</code>, <code>--shared</code>, <code>--sim</code></td><td></td><td>As for the other commands</td></tr>
+</table></div>
 <h3>Stereo song with a correction for each speaker</h3>
 <p>Each speaker needs the correction that was measured for it. This writes a corrected copy of a stereo song with the left channel through one correction and the right channel through another:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli export --song "C:\path\to\song.wav" --left "corrections\correction_LEFT.npz" --right "corrections\correction_RIGHT.npz"</code></pre>
@@ -963,7 +976,81 @@
   <li><b>Laptop speakers are not the target.</b> Their built-in protection and enhancement processing is part of what was measured. Figures from the laptop say the pipeline works; they say nothing about the LRS+.</li>
 </ul>
 
-<h2 id="limits">16. Current limits</h2>
+<h2 id="sweep">16. Sweep mode</h2>
+<p>Select <b>Sweep</b> in the Mode box. This mode plays a sine tone that rises from 20 Hz to 20 kHz, each octave taking the same time, framed by the usual marker chirps. From the recording it works out the impulse response of the chain, and from that three things a music run cannot give: the speaker without the room, the timing of each reflection, and harmonic distortion.</p>
+<figure><img src="images/full_sweep.png" alt="Front panel in sweep mode"><figcaption>Sweep mode on the simulated chain, which has two reflections (1.3 ms and 4.1 ms after the direct sound) and a known amount of distortion. The gate is set to 1 ms, just short of the first reflection.</figcaption></figure>
+
+<h3>Level and your speakers</h3>
+<p>A sweep is no louder than music at the same setting, but it puts all of its power into one frequency at a time, and it holds the tweeter range for a few seconds. The limits are therefore built into the software:</p>
+<ul>
+  <li><b>The level cannot be set above &minus;20 dBFS.</b> The default is &minus;30 dBFS. A higher value is refused, in the front panel and on the command line.</li>
+  <li><b>Treble relief.</b> Above 3 kHz the sweep is 6 dB quieter by default. The analysis divides by the sweep that was actually played, so this costs no accuracy.</li>
+  <li><b>Quieter markers.</b> The chirps around a sweep are at &minus;20 dBFS, not the &minus;12 dBFS of the other modes.</li>
+  <li><b>Start low.</b> Make the first sweep at the default level or lower, and raise the level only if Direct sound over noise reads amber or red.</li>
+</ul>
+<p>The software controls only the digital level. The volume setting of the amplifier is yours: keep it where it was for comfortable music, or lower.</p>
+
+<h3>Making a sweep</h3>
+<ol>
+  <li><b>Select the mode</b> and check Output, Channel and Input. Measure one speaker at a time.</li>
+  <li><b>Leave Length at 8 s and Level at &minus;30 dBFS</b> for the first pass.</li>
+  <li><b>Keep the room quiet and press SINGLE.</b> The run takes about 15 seconds.</li>
+  <li><b>Check the Quality group.</b> Markers found 6 / 6, Explained green, Clipping none. If Direct sound over noise is not green, raise Level by 5 dB and repeat.</li>
+  <li><b>Set the Gate.</b> Look at the envelope plot, find the first reflection after the direct sound, and set Gate just short of it. The plots redraw at once.</li>
+</ol>
+
+<h3>Controls</h3>
+<div class="side">
+  <figure style="margin-top:0"><img src="images/panel_sweep_controls.png" alt="Sweep mode controls"><figcaption>Sweep mode controls.</figcaption></figure>
+  <div class="scroll"><table>
+    <tr><th>Control</th><th>Meaning</th></tr>
+    <tr><td>Length</td><td>Time taken to sweep from 20 Hz to 20 kHz, 4 to 20 s. A longer sweep lifts the measurement further above the noise and separates the harmonics further.</td></tr>
+    <tr><td>Level</td><td>Level of the sweep, &minus;60 to &minus;20 dBFS.</td></tr>
+    <tr><td>Treble relief</td><td>How much quieter the sweep is above 3 kHz, 0 to 12 dB. It fades in between 1.5 and 3 kHz.</td></tr>
+    <tr><td>Gate</td><td>How much of the impulse response after the direct sound counts as the speaker alone, 0.5 to 50 ms. Shaded in yellow on the two upper plots.</td></tr>
+    <tr><td>Band</td><td>The range used for Explained and Flatness, and for a correction designed from the sweep.</td></tr>
+    <tr><td>SINGLE, Simulated chain, Load capture...</td><td>As in the other modes. Captures are saved as <code>captures\sweep_....npz</code>.</td></tr>
+    <tr><td>Design from this sweep, Max boost</td><td>Designs a correction from the response with the room and puts it in hand for Music run mode, where it can be verified and applied. Max boost starts at 6 dB here.</td></tr>
+    <tr><td>View corrections...</td><td>Opens the correction viewer.</td></tr>
+  </table></div>
+</div>
+
+<h3>Plots</h3>
+<div class="scroll"><table>
+  <tr><th>Plot</th><th>What it shows</th><th>How to read it</th></tr>
+  <tr><td>Impulse response envelope</td><td>Level against time after the direct sound, in dB, for the first 100 ms.</td><td>The tall peak at 0 ms is the direct sound. Every later peak is a reflection; its time tells how much longer its path is (3.4 mm per 10 &micro;s, or 34 cm per millisecond).</td></tr>
+  <tr><td>Impulse response, first 20 ms</td><td>The same on a linear scale.</td><td>Shows the polarity and shape of the direct sound and of the earliest reflections.</td></tr>
+  <tr><td>Response</td><td>Blue: with the room, using the first 170 ms, the same view a music run has. Yellow: the speaker alone, using only what arrives inside the gate. With a correction in hand, its gain in amber.</td><td>Each curve is drawn relative to its own average in the Band. Where yellow is smooth and blue is ragged, the raggedness is the room. A feature present in both belongs to the speaker.</td></tr>
+  <tr><td>Distortion</td><td>Second harmonic, third harmonic and their total (second to fifth), relative to the fundamental, against the frequency of the fundamental. Dashed: what the noise alone would read.</td><td>A curve lying on the dashed line is noise, not distortion. Curves stop where the fundamental is too weak to compare with, and before the top of the sweep.</td></tr>
+</table></div>
+
+<h3>Readouts</h3>
+<div class="scroll"><table>
+  <tr><th>Readout</th><th>Meaning</th></tr>
+  <tr><td>Markers found, Clock drift</td><td>As in the other modes. The clock fitted to the markers puts the recording on the playback timebase before anything else is done.</td></tr>
+  <tr><td>Explained</td><td>Share of the recording, inside the Band, that the measured linear response accounts for. <span class="ok">Green</span> from 95%. Far below that means lost audio, a great deal of noise, or an overdriven speaker.</td></tr>
+  <tr><td>Direct sound over noise</td><td>The peak of the direct sound over the noise just ahead of it in the impulse response. <span class="ok">Green</span> from 40 dB, <span class="amber">amber</span> from 25 dB. If it is low, raise Level or lengthen the sweep.</td></tr>
+  <tr><td>Flatness in band</td><td>Evenness of the response with the room, as in Music run mode, so the two can be compared.</td></tr>
+  <tr><td>Gate; Speaker alone, valid from</td><td>A gate of T milliseconds cannot resolve frequencies below about 1500 / T hertz, so the yellow curve is not drawn below that. A 5 ms gate is valid from 300 Hz.</td></tr>
+  <tr><td>2nd harmonic, 3rd harmonic, Total</td><td>Distortion at 1 kHz, in dB relative to the fundamental and as a percentage. "at noise" in grey means the figure is within 3 dB of what noise alone would read.</td></tr>
+  <tr><td>Noise reads as</td><td>What the noise alone would read as second-harmonic distortion at 1 kHz.</td></tr>
+</table></div>
+
+<h3>How it works</h3>
+<ul>
+  <li><b>Impulse response.</b> The spectrum of the recording is divided by the spectrum of the sweep, over the range the sweep covers. The result is the response of the chain to a single click.</li>
+  <li><b>Two clocks.</b> A 100 ppm difference between the playback device and the microphone would slip a millisecond during a 10-second sweep. The markers before and after the sweep give the clock relationship, and the recording is re-timed first. If samples were dropped during the sweep, the run is refused and must be repeated.</li>
+  <li><b>Harmonics.</b> With a sweep that rises by the same factor every second, the n-th harmonic of the tone is the same sweep moved earlier by a fixed time, L &times; ln(n), where L is the time the sweep takes to rise by a factor of e. So each harmonic lands at its own place ahead of the direct sound in the impulse response (0.80 s and 1.27 s ahead for the second and third harmonic of the default sweep) and can be cut out and measured separately.</li>
+  <li><b>Checked against known answers.</b> On the simulated chain the response with the room is recovered to within 0.5 dB, the gated response matches the speaker without its reflections to within 0.5 dB, and second-harmonic distortion matches the built-in non-linearity to within 1.5 dB. A correction designed from a sweep agrees with one designed from music to within 0.5 dB rms.</li>
+</ul>
+
+<h3>What has and has not been tried</h3>
+<ul>
+  <li><b>Simulated chain and laptop speakers: yes.</b> On the laptop's own speakers and microphone, a sweep at &minus;30 dBFS was too quiet (direct sound 23 dB over noise); at &minus;20 dBFS it read 34 dB with all markers found and no stream errors.</li>
+  <li><b>The LRS+ through the receiver: not yet.</b> Nothing in this mode has been played on them.</li>
+</ul>
+
+<h2 id="limits">17. Current limits</h2>
 <ul>
   <li><b>This release covers synchronization, music comparison and linear correction.</b> Correction of the repeatable non-linear remainder (pre-distortion) and calibrated sound-pressure measurement are later modules.</li>
   <li><b>The stream integrity test covers playback, in clock synchronization mode.</b> A music run has no such verdict; there, lost audio shows as an Explained figure far below 90%. Lost audio on the recording side has not been seen and is not tested for separately.</li>

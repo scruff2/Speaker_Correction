@@ -170,6 +170,20 @@ def main() -> int:
         settle()
         viewer.grab().save(str(OUT / "correction_viewer.png"))
         viewer.close()
+    # --- sweep mode, on the simulated chain (two reflections and a known distortion)
+    from speakercal.sweep import SweepSpec, analyze_sweep, build_sweep_schedule
+
+    spec = SweepSpec()
+    sweep_sched = build_sweep_schedule(48000, spec)
+    rec, _ = simulate_chain(sweep_sched.samples, 48000, 48000, ppm=100.0, nonlinearity=0.3, noise_dbfs=-75.0)
+    win.music.correction = None  # no correction from an earlier picture drawn over the sweep
+    win.music._correction_changed()
+    win.set_mode(2)
+    win.sweep.sp_gate.setValue(1.0)
+    win.sweep.on_report(analyze_sweep(sweep_sched, spec, rec, 48000,
+                                      {"source": "simulation, +100 ppm, with distortion"}, gate_ms=1.0))
+    full("full_sweep.png")
+    panel(win._left_area, "panel_sweep_controls.png")
     win.set_mode(0)
 
     win.close()

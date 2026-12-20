@@ -256,6 +256,77 @@ def cmd_correct(args) -> int:
     return 0
 
 
+def cmd_sweep(args) -> int:
+    """Play a logarithmic sine sweep, record it, and report the response and the harmonic distortion."""
+    from .sweep import SweepSpec, analyze_sweep, build_sweep_schedule, save_sweep_capture
+
+    try:
+        spec = SweepSpec(dur=args.dur, level_dbfs=args.level, treble_relief_db=args.relief)
+    except ValueError as err:
+        print(f"Not played: {err}")
+        return 2
+    sched = build_sweep_schedule(args.fs, spec)
+    if args.sim:
+        from .sim import simulate_chain
+
+        rec, _ = simulate_chain(sched.samples, args.fs, args.fs, ppm=args.ppm, nonlinearity=0.3, noise_dbfs=-75.0)
+        fs_rec = args.fs
+        info = {"source": f"simulation, {args.ppm:+.1f} ppm, with distortion"}
+    else:
+        from .audio_io import ExclusiveModeError, SilentInputError, find_device, play_record
+
+        out_dev = find_device(args.out, "output")
+        in_dev = find_device(getattr(args, "in"), "input")
+        fs_rec = int(in_dev.default_fs)
+        print(f"Playing a {spec.dur:.0f} s sweep at {spec.level_dbfs:.0f} dBFS on '{out_dev.name}', "
+              f"recording '{in_dev.name}' ...")
+        try:
+            cap = play_record(out_dev, in_dev, sched.samples, args.fs, fs_rec,
+                              out_channel=args.channel, prefer_exclusive=not args.shared)
+        except (SilentInputError, ExclusiveModeError) as err:
+            print(f"Aborted: {err}")
+            return 2
+        rec = cap.rec
+        info = {"source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
+                "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
+                "channel": ("Left", "Right")[args.channel] if args.channel in (0, 1) else f"Channel {args.channel}"}
+    try:
+        rep = analyze_sweep(sched, spec, rec, fs_rec, info, args.gate)
+    except ValueError as err:
+        print(f"Not analysed: {err}")
+        return 2
+    s = rep.summary()
+
+    def pc(db):
+        return f"{db:.1f} dB ({100 * 10 ** (db / 20):.2f} %)"
+
+    floor = float(rep.hd_noise_db[int(np.argmin(np.abs(rep.hd_f - 1000.0)))])
+    rows = [
+        ("Sweep", f"{s['sweep_hz'][0]:.0f} Hz to {s['sweep_hz'][1]:.0f} Hz in {s['sweep_s']:.0f} s, "
+                  f"{s['level_dbfs']:.0f} dBFS, treble relief {s['treble_relief_db']:.0f} dB"),
+        ("Markers found", f"{s['markers_found']} of {s['markers_total']}"),
+        ("Clock drift", f"{s['drift_ppm']:+.2f} ppm"),
+        ("Explained by the linear response", f"{s['explained_pct']:.2f} %"),
+        ("Direct sound over noise", f"{s['snr_db']:.1f} dB"),
+        ("Recording peak", f"{s['rec_peak_dbfs']:.1f} dBFS" + ("  CLIPPED" if s["clipped"] else "")),
+        ("Flatness in band, with room", f"{s['flatness_db']:.1f} dB rms ({s['band_hz'][0]:.0f} to {s['band_hz'][1]:.0f} Hz)"),
+        ("Gate / speaker alone valid from", f"{s['gate_ms']:.1f} ms / {s['valid_from_hz']:.0f} Hz"),
+        ("2nd harmonic at 1 kHz", pc(s["hd2_1k_db"])),
+        ("3rd harmonic at 1 kHz", pc(s["hd3_1k_db"])),
+        ("Total at 1 kHz", pc(s["thd_1k_db"])),
+        ("Noise alone would read", pc(floor)),
+    ]
+    for k in ("out_mode", "in_mode", "stream_flags"):
+        if k in info:
+            rows.append((k.replace("_", " "), str(info[k])))
+    width = max(len(r[0]) for r in rows)
+    for name, val in rows:
+        print(f"  {name:<{width}}  {val}")
+    path = save_sweep_capture(CAPTURE_DIR, spec, args.fs, np.asarray(rec), fs_rec, s, info)
+    print(f"Saved {path}")
+    return 0
+
+
 def cmd_export(args) -> int:
     """Write a corrected copy of a stereo song, each channel through the correction measured for its speaker."""
     from .correct import Correction, export_corrected_wav
@@ -286,6 +357,20 @@ def cmd_export(args) -> int:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="speakercal")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    w = sub.add_parser("sweep", help="play a sine sweep; report the response, the speaker alone, and distortion")
+    w.add_argument("--dur", type=float, default=8.0, help="length of the sweep, s")
+    w.add_argument("--level", type=float, default=-30.0, help="sweep level, dBFS (cannot exceed -20)")
+    w.add_argument("--relief", type=float, default=6.0, help="how much quieter the sweep is above 3 kHz, dB")
+    w.add_argument("--gate", type=float, default=5.0, help="gate for the speaker-alone response, ms")
+    w.add_argument("--fs", type=int, default=48000, help="playback sample rate")
+    w.add_argument("--out", default="realtek")
+    w.add_argument("--in", default="fifine")
+    w.add_argument("--channel", type=int, default=0)
+    w.add_argument("--shared", action="store_true", help="go through the Windows mixer (shared mode) instead of exclusive mode")
+    w.add_argument("--sim", action="store_true")
+    w.add_argument("--ppm", type=float, default=100.0)
+    w.set_defaults(func=cmd_sweep)
 
     e = sub.add_parser("export", help="write a corrected stereo song, each channel through its own correction")
     e.add_argument("--song", type=Path, required=True, help="stereo WAV file")

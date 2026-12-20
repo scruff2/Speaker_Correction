@@ -28,7 +28,7 @@ from .ui_common import (  # noqa: F401  (STYLE and friends are re-exported for t
     scrollable, set_log_freq_ticks,
 )
 
-MODES = ("Clock synchronization", "Music run")
+MODES = ("Clock synchronization", "Music run", "Sweep")
 
 
 class ScopeWindow(QtWidgets.QMainWindow):
@@ -61,6 +61,13 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.plot_stack.addWidget(self.music.plots)
         self.meas_stack.addWidget(self.music.meas_widget)
 
+        from .sweep_ui import SweepPanel
+
+        self.sweep = SweepPanel(self)
+        self.ctrl_stack.addWidget(self.sweep.controls)
+        self.plot_stack.addWidget(self.sweep.plots)
+        self.meas_stack.addWidget(self.sweep.meas_widget)
+
         split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
         split.addWidget(left)
         split.addWidget(self.plot_stack)
@@ -91,7 +98,7 @@ class ScopeWindow(QtWidgets.QMainWindow):
             holder.setMinimumWidth(max(holder.minimumWidth(), need))
 
     def set_mode(self, index: int) -> None:
-        """0 = clock synchronization, 1 = music run."""
+        """0 = clock synchronization, 1 = music run, 2 = sweep."""
         if self.cb_mode.currentIndex() != index:
             self.cb_mode.setCurrentIndex(index)
         for stack in (self.ctrl_stack, self.plot_stack, self.meas_stack):
@@ -419,6 +426,11 @@ class ScopeWindow(QtWidgets.QMainWindow):
         """Open a saved capture of either kind and switch to the matching mode."""
         with np.load(path, allow_pickle=False) as d:
             is_music = "music" in d.files
+            is_sweep = "sweep_spec" in d.files
+        if is_sweep:
+            self.set_mode(2)
+            self.sweep.load_path(path, blocking)
+            return
         if is_music:
             self.set_mode(1)
             self.music.load_path(path, blocking)
@@ -607,7 +619,7 @@ class ScopeWindow(QtWidgets.QMainWindow):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="speakercal.scope_ui")
     ap.add_argument("--load", type=Path, help="capture file to open (clock or music; the mode follows the file)")
-    ap.add_argument("--mode", choices=("clock", "music"), help="mode to start in")
+    ap.add_argument("--mode", choices=("clock", "music", "sweep"), help="mode to start in")
     ap.add_argument("--size", type=int, nargs=2, metavar=("W", "H"), help="window size in logical pixels")
     ap.add_argument("--screenshot", type=Path, help="render the window to this PNG and exit")
     ap.add_argument("--zoom", type=float, nargs=2, metavar=("T0", "T1"), help="waveform time range for the screenshot")
@@ -630,7 +642,7 @@ def main(argv=None) -> int:
             win.resize(w, h)
             win.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
     if args.mode:
-        win.set_mode(1 if args.mode == "music" else 0)
+        win.set_mode({"clock": 0, "music": 1, "sweep": 2}[args.mode])
     if args.lower:
         win.music.cb_lower.setCurrentIndex(1 if args.lower == "sweep" else 0)
     if args.load:
