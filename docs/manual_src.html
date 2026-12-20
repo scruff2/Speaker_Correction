@@ -579,7 +579,7 @@
 </table></div>
 <p>Each song gets its own level trim, chosen from its own peaks. A file whose name already contains "(corrected" is skipped, so a folder can be given again without correcting anything twice. A file that cannot be read is reported and the rest are still written. Only WAV files are handled; convert FLAC or MP3 to WAV first.</p>
 <h3 id="drop-file">Dropping songs on a file</h3>
-<p>The project folder holds <code>Correct songs for LRS+.bat</code>. In File Explorer, select WAV files or a folder of them and drop them on it. A window lists each corrected copy as it is written to <code>corrected\</code> and waits for a key. It runs the command above with the two corrections named near the top of the file; to use other corrections, open the file in Notepad and change the two file names and the suffix. The corrections' file names are shown in the front panel under View corrections.</p>
+<p>The front panel does the same job with more to look at: see <a href="#correct-songs">Correcting several songs for two speakers</a>. The project folder holds <code>Correct songs for LRS+.bat</code>. In File Explorer, select WAV files or a folder of them and drop them on it. A window lists each corrected copy as it is written to <code>corrected\</code> and waits for a key. It runs the command above with the two corrections named near the top of the file; to use other corrections, open the file in Notepad and change the two file names and the suffix. The corrections' file names are shown in the front panel under View corrections.</p>
 
 <p>To run the automated tests:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m pytest tests -q</code></pre>
@@ -899,6 +899,31 @@
   <li><b>Is the correction only a matter of frequency?</b> Yes. It is one fixed filter per speaker, fully described by this gain curve. The filter is minimum phase, so the phase shift that goes with it follows from the gain and is not a separate adjustment. It does not depend on how loud the music is and it does not change over time.</li>
   <li><b>Labels.</b> A correction designed from a run made with Channel set to Left or Right is labelled with that name. Earlier ones are listed by file name.</li>
 </ul>
+<h4 id="correct-songs">Correcting several songs for two speakers</h4>
+<p>Each speaker has the correction that was measured for it, so a stereo song needs two: one for its left channel and one for its right. The <b>Correct songs</b> window applies such a pair to as many songs as you like. Open it with <b>Correct songs...</b> in the Correction group of Music run or Sweep mode, with <b>Tools &gt; Correct songs...</b> in the menu bar from any mode, or with Ctrl+B. No run needs to be on screen and nothing is played.</p>
+<figure><img src="images/correct_songs.png" alt="The Correct songs window with three songs listed"><figcaption>The Correct songs window with the left and right corrections from the listening-position sweeps and three songs listed. The amber results say a corrected copy of each is already in the folder and would be replaced.</figcaption></figure>
+<ol>
+  <li><b>Choose the pair.</b> Pick a correction under <span style="color:#ffd400">Left speaker</span> and one under <span style="color:#00d8ff">Right speaker</span>. Every saved correction is listed, newest first, by its label and time. The window starts with the pair used last time; the first time, with the newest correction labelled Left and the Right that goes with it. The plot shows both gain curves, and the pointer reads both at a frequency. The lines under the lists give each correction's band, the range of gain it uses and the run it came from.</li>
+  <li><b>List the songs.</b> Press <b>Add files...</b> or <b>Add folder...</b>, or drag WAV files and folders in from File Explorer. A folder adds the WAV files at its top level. Each song is listed once with its length and format. Select rows and press <b>Remove selected</b> to take songs out; <b>Clear</b> empties the list.</li>
+  <li><b>Say where the copies go.</b> Folder starts as <code>corrected\</code>. Name ending goes in brackets after the song's name, and the line below shows an example of the result. Give a pair of corrections its own ending, such as "corrected, LRS+ listening position", so copies made with different pairs sit side by side.</li>
+  <li><b>Press START.</b> The songs are written in order, each row showing "writing ..." and then its result. START reads STOP while it runs; pressing it finishes the song being written and leaves the rest. <b>Open folder</b> shows the copies in File Explorer.</li>
+</ol>
+<div class="tablewrap"><table>
+  <tr><th>Result</th><th>Meaning</th></tr>
+  <tr><td>ready</td><td>Will be written when you press START</td></tr>
+  <tr><td>ready; replaces the copy already there (amber)</td><td>A file with that name is already in the folder and will be written over. Change Name ending to keep both.</td></tr>
+  <tr><td>written, trim &minus;0.3 dB (green)</td><td>Done. The trim is how far both channels were turned down to keep the peaks under &minus;0.3 dBFS; it is chosen for each song from its own peaks.</td></tr>
+  <tr><td>cannot be written (red), before START</td><td>Known in advance: the file is mono, two listed songs from different folders would get the same name, or the copy would land on top of the original.</td></tr>
+  <tr><td>not written (red), after START</td><td>The file could not be read as a WAV. The other songs are still written.</td></tr>
+</table></div>
+<ul>
+  <li><b>The originals are never changed.</b> A song is refused if its copy would have the original's own path.</li>
+  <li><b>Corrected copies are not corrected again.</b> A file with "(corrected" in its name is left out when you add it or its folder, so a folder that already holds copies can be added whole.</li>
+  <li><b>The same correction on both sides</b> brings an amber note. That is right only when one measurement stands for both speakers.</li>
+  <li><b>The setup is remembered.</b> The pair, the folder, the name ending and the folder you last added songs from come back the next time the window opens. They are kept in <code>correct_songs_settings.json</code> in the project folder.</li>
+  <li><b>WAV files only.</b> Convert FLAC or MP3 to WAV first.</li>
+  <li><b>The files are the same as the command's.</b> The window and the <code>export</code> command in section 11 run the same code; with the same pair they write identical files.</li>
+</ul>
 <h4>Choosing the settings</h4>
 <div class="scroll"><table>
   <tr><th>Setting</th><th>How to choose it</th></tr>
@@ -912,7 +937,7 @@
 <h4>Using a correction again</h4>
 <ul>
   <li><b>On another song.</b> A correction belongs to the setup, not to the song. Put another WAV file in the file box and press Save corrected WAV... again.</li>
-  <li><b>For stereo listening.</b> Measure and design a correction for each speaker separately (Channel: Left, then Right), without moving the microphone. Save corrected WAV... applies the one correction in hand to every channel, so for two speakers use the <code>export</code> command in section 11, which gives each channel its own.</li>
+  <li><b>For stereo listening.</b> Measure and design a correction for each speaker separately (Channel: Left, then Right), without moving the microphone. Save corrected WAV... applies the one correction in hand to every channel, so for two speakers use <a href="#correct-songs">Correct songs</a>, which gives each channel its own.</li>
   <li><b>In a later session.</b> Press <b>Load...</b> and pick a file from <code>corrections\</code>. Opening a corrected capture with Load capture... also brings in the correction it was made with, if none is in hand.</li>
   <li><b>After anything has moved.</b> Do not reuse it. Measure and design again.</li>
   <li><b>Designing again.</b> Design from this run always designs for the chain itself, whether or not the run on screen was corrected, so the new correction replaces the old one. To refine a correction, design from an uncorrected run with different settings.</li>
@@ -934,7 +959,8 @@
     <tr><td>Apply to playback</td><td>When ticked, SINGLE and Simulated chain play the excerpt through the correction in hand.</td></tr>
     <tr><td>Save corrected WAV...</td><td>Writes a corrected copy of the song in the file box: the whole song, every channel through the same filter, at the file's own sample rate and bit depth. The original is not changed.</td></tr>
     <tr><td>Load...</td><td>Loads a saved correction, or the correction carried by a corrected capture.</td></tr>
-    <tr><td>View corrections...</td><td>Opens the correction viewer: gain against frequency for any correction, several overlaid if wanted. See "Seeing what a correction does" above.</td></tr>
+    <tr><td>View corrections...</td><td>Opens the correction viewer: gain against frequency for any correction, several overlaid if wanted. See "Seeing what a correction does" above. Also under Tools in the menu bar.</td></tr>
+    <tr><td>Correct songs...</td><td>Opens the Correct songs window: a left and a right correction applied to a list of songs. See <a href="#correct-songs">Correcting several songs for two speakers</a>. Also under Tools in the menu bar, and Ctrl+B.</td></tr>
   </table></div>
 </div>
 <figure><img src="images/music_correction.png" alt="Response before and after correction"><figcaption><b>Response plot with a correction.</b> Dashed: the smoothed response the correction was designed from. Amber: the correction gain, 0 dB outside the band. Cyan: this run. In a corrected run the cyan curve is measured from the original music to the recording, so it shows what the listener gets.</figcaption></figure>
@@ -1026,6 +1052,7 @@
     <tr><td>SINGLE, Simulated chain, Load capture...</td><td>As in the other modes. Captures are saved as <code>captures\sweep_....npz</code>.</td></tr>
     <tr><td>Design from this sweep, Max boost</td><td>Designs a correction from the response with the room and puts it in hand for Music run mode, where it can be verified and applied. Max boost starts at 6 dB here.</td></tr>
     <tr><td>View corrections...</td><td>Opens the correction viewer.</td></tr>
+    <tr><td>Correct songs...</td><td>Opens the <a href="#correct-songs">Correct songs</a> window.</td></tr>
   </table></div>
 </div>
 

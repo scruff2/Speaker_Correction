@@ -103,6 +103,10 @@ class SweepPanel:
         cv.addLayout(row)
         self.btn_view = QtWidgets.QPushButton("View corrections...")
         cv.addWidget(self.btn_view)
+        self.btn_batch = QtWidgets.QPushButton("Correct songs...")
+        self.btn_batch.setToolTip("Write corrected copies of several songs, the left channel through one saved\n"
+                                  "correction and the right channel through another.")
+        cv.addWidget(self.btn_batch)
         lay.addWidget(corr)
         lay.addStretch(1)
 
@@ -111,6 +115,7 @@ class SweepPanel:
         self.btn_load.clicked.connect(self._load_dialog)
         self.btn_design.clicked.connect(self.design_from_sweep)
         self.btn_view.clicked.connect(lambda: self.win.music.open_viewer())
+        self.btn_batch.clicked.connect(lambda: self.win.music.open_batch())
         self.sp_gate.valueChanged.connect(self._gate_changed)
         return w
 

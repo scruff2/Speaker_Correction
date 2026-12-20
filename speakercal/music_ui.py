@@ -117,7 +117,8 @@ class MusicPanel:
         self.lbl_corr.setWordWrap(True)
         cv.addWidget(self.lbl_corr)
         self.btn_wav = QtWidgets.QPushButton("Save corrected WAV...")
-        self.btn_wav.setToolTip("Write a corrected copy of the whole song, every channel, at its own sample rate.")
+        self.btn_wav.setToolTip("Write a corrected copy of the whole song at its own sample rate, with the correction\n"
+                                "in hand applied to every channel. For a left and a right correction, use Correct songs.")
         self.btn_corr_load = QtWidgets.QPushButton("Load...")
         self.btn_corr_load.setToolTip("Load a saved correction.")
         row = QtWidgets.QHBoxLayout()
@@ -128,9 +129,15 @@ class MusicPanel:
         self.btn_view.setToolTip("Show the gain of each correction against frequency: the one in hand, the one this\n"
                                  "run was played through, and any saved one. Several can be overlaid.")
         cv.addWidget(self.btn_view)
+        self.btn_batch = QtWidgets.QPushButton("Correct songs...")
+        self.btn_batch.setToolTip("Write corrected copies of several songs, the left channel through one saved\n"
+                                  "correction and the right channel through another.")
+        cv.addWidget(self.btn_batch)
         lay.addWidget(corr)
         self.viewer = None
+        self.batch_window = None
         self.btn_view.clicked.connect(self.open_viewer)
+        self.btn_batch.clicked.connect(self.open_batch)
         self.btn_design.clicked.connect(self.design_from_run)
         self.btn_corr_load.clicked.connect(self._load_correction_dialog)
         self.btn_wav.clicked.connect(self._save_wav_dialog)
@@ -498,6 +505,21 @@ class MusicPanel:
         self.viewer.show()
         self.viewer.raise_()
         self.viewer.activateWindow()
+
+    def open_batch(self):
+        """Open the Correct songs window, or bring its lists of corrections up to date if it is already open."""
+        from .batch_ui import CorrectSongsDialog
+
+        if self.batch_window is None:
+            song = Path(self.ed_file.text().strip()) if self.ed_file.text().strip() else None
+            start = song.parent if song is not None and song.parent.is_dir() else None
+            self.batch_window = CorrectSongsDialog(self.win, CORRECTION_DIR, CORRECTED_DIR, start,
+                                                   CAPTURE_DIR.parent / "correct_songs_settings.json")
+        else:
+            self.batch_window.reload_corrections()
+        self.batch_window.show()
+        self.batch_window.raise_()
+        self.batch_window.activateWindow()
 
     def _load_correction_dialog(self):
         CORRECTION_DIR.mkdir(parents=True, exist_ok=True)

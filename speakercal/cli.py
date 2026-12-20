@@ -330,11 +330,14 @@ def cmd_sweep(args) -> int:
 
 
 def cmd_export(args) -> int:
-    """Write a corrected copy of a stereo song, each channel through the correction measured for its speaker."""
-    from .correct import Correction, export_corrected_wav
+    """Write corrected copies of stereo songs, each channel through the correction measured for its speaker."""
+    from .batch import Job, correct_songs, find_songs, is_corrected_copy, plan
+    from .correct import Correction
 
     left, right = Correction.load(args.left), Correction.load(args.right)
-    songs = _songs(args.song)
+    songs, left_out = find_songs(args.song)
+    for q in left_out:
+        print(f"  {q.name}: skipped, " + ("it is already a corrected copy" if is_corrected_copy(q) else "it is not a WAV file"))
     if not songs:
         print("No WAV files found")
         return 2
@@ -342,52 +345,27 @@ def cmd_export(args) -> int:
         print("--out names one file, so it takes one song: use --out-dir for several")
         return 2
     out_dir = args.out_dir or (CAPTURE_DIR.parent / "corrected")
+    jobs = plan(songs, out_dir, args.suffix)
+    if args.out:
+        same = Path(args.out).resolve() == songs[0].resolve()
+        jobs = [Job(songs[0], Path(args.out), problem="it would replace the original" if same else jobs[0].problem)]
     print(f"  Left channel   {left.title}: {left.name}, from {left.source or 'unknown run'}")
     print(f"  Right channel  {right.title}: {right.name}, from {right.source or 'unknown run'}")
-    done, failed = 0, 0
-    for song in songs:
-        out = Path(args.out) if args.out else out_dir / f"{song.stem} ({args.suffix}).wav"
-        if out.resolve() == song.resolve():
-            print(f"  {song.name}: not written, because that would replace the original")
-            failed += 1
-            continue
-        try:
-            info = export_corrected_wav([left, right], song, out)
-        except Exception as err:  # one unreadable file should not stop the rest
-            print(f"  {song.name}: not written, {err}")
-            failed += 1
-            continue
-        done += 1
+
+    def report(k, res):
+        if not res["ok"]:
+            print(f"  {jobs[k].song.name}: not written, {res['message']}")
+            return
+        info = res["info"]
         print(f"  {Path(info['path']).name}")
         print(f"      {info['seconds']:.0f} s, {info['channels']} channels, {info['sample_rate']} Hz, {info['bits']} bit; "
               f"trim {info['trim_db']:.1f} dB (peak {info['peak_before_dbfs']:.1f} -> {info['peak_after_dbfs']:.1f} dBFS)")
+
+    results = correct_songs(left, right, jobs, on_result=report)
+    done = sum(1 for r in results if r and r["ok"])
+    failed = len(results) - done
     print(f"{done} written to {Path(args.out).parent if args.out else out_dir}" + (f", {failed} not written" if failed else ""))
     return 0 if done and not failed else 2
-
-
-def _songs(items) -> list[Path]:
-    """The WAV files named by a list of files, folders and wildcards, without repeats.
-
-    A file that is already a corrected copy, going by its name, is left out, so that a folder
-    can be given again without correcting anything twice.
-    """
-    import glob
-
-    found: list[Path] = []
-    for item in items:
-        p = Path(item)
-        if p.is_dir():
-            hits = sorted(q for q in p.iterdir() if q.suffix.lower() == ".wav")
-        elif any(ch in str(item) for ch in "*?"):
-            hits = sorted(Path(q) for q in glob.glob(str(item)) if q.lower().endswith(".wav"))
-        else:
-            hits = [p]
-        for q in hits:
-            if "(corrected" in q.stem.lower():
-                print(f"  {q.name}: skipped, it is already a corrected copy")
-            elif q not in found:
-                found.append(q)
-    return found
 
 
 def main(argv=None) -> int:

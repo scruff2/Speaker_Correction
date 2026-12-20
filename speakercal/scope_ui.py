@@ -80,6 +80,14 @@ class ScopeWindow(QtWidgets.QMainWindow):
         split.setCollapsible(1, False)
         split.setSizes([300, 880, 320])
         self.setCentralWidget(split)
+        # The two windows that are not tied to a measurement, reachable from every mode.
+        tools = self.menuBar().addMenu("&Tools")
+        self.act_batch = tools.addAction("&Correct songs...")
+        self.act_batch.setShortcut("Ctrl+B")
+        self.act_batch.setStatusTip("Write corrected copies of several songs, each channel through its speaker's correction")
+        self.act_batch.triggered.connect(lambda: self.music.open_batch())
+        self.act_view = tools.addAction("&View corrections...")
+        self.act_view.triggered.connect(lambda: self.music.open_viewer())
         self.busy_widgets += [self.btn_run, self.btn_sim, self.btn_load, self.cb_mode]
         self._refresh_devices()
 

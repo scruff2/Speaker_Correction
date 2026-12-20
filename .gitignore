@@ -8,3 +8,5 @@ __pycache__/
 # They stay on the measuring computer.
 captures/
 corrected/
+# what the Correct songs window was last set to (holds local folder names)
+correct_songs_settings.json

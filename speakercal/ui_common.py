@@ -36,6 +36,14 @@ QScrollArea {{ border: none; }}
 QScrollBar:vertical {{ background: {PANEL}; width: 10px; margin: 0; }}
 QScrollBar::handle:vertical {{ background: #3a4550; border-radius: 4px; min-height: 30px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QMenuBar {{ background: {BG}; border-bottom: 1px solid #2a323b; }}
+QMenuBar::item {{ background: transparent; padding: 4px 10px; }}
+QMenuBar::item:selected {{ background: #222a33; }}
+QMenu {{ background: {PANEL}; border: 1px solid #3a4550; }}
+QMenu::item {{ padding: 5px 28px 5px 14px; }}
+QMenu::item:selected {{ background: #2c3742; }}
+QTreeWidget, QListWidget {{ background: #0f1317; border: 1px solid #2a323b; border-radius: 3px; }}
+QHeaderView::section {{ background: {PANEL}; color: {GRID_FG}; border: none; border-bottom: 1px solid #2a323b; padding: 4px 6px; }}
 QLabel#value {{ font-family: Consolas, 'Cascadia Mono', monospace; font-size: 13px; color: #f0f4f8; }}
 QLabel#status {{ font-family: Consolas, monospace; color: {GRID_FG}; }}
 """
