@@ -290,10 +290,13 @@ def cmd_sweep(args) -> int:
         info = {"source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
                 "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
                 "channel": ("Left", "Right")[args.channel] if args.channel in (0, 1) else f"Channel {args.channel}"}
+    # Saved before it is analysed, so a recording is never lost to a refused analysis.
+    path = save_sweep_capture(CAPTURE_DIR, spec, args.fs, np.asarray(rec), fs_rec, {}, info)
     try:
         rep = analyze_sweep(sched, spec, rec, fs_rec, info, args.gate)
     except ValueError as err:
         print(f"Not analysed: {err}")
+        print(f"The recording is kept in {path}")
         return 2
     s = rep.summary()
 
@@ -322,7 +325,6 @@ def cmd_sweep(args) -> int:
     width = max(len(r[0]) for r in rows)
     for name, val in rows:
         print(f"  {name:<{width}}  {val}")
-    path = save_sweep_capture(CAPTURE_DIR, spec, args.fs, np.asarray(rec), fs_rec, s, info)
     print(f"Saved {path}")
     return 0
 

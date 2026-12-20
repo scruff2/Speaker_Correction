@@ -262,8 +262,13 @@ class SweepPanel:
             info = {"source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
                     "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
                     "channel": ("Left", "Right")[chan] if chan in (0, 1) else f"Channel {chan}"}
-            rep = analyze_sweep(sched, spec, cap.rec, fs_rec, info, gate, band)
-            rep.info["saved_to"] = str(save_sweep_capture(CAPTURE_DIR, spec, fs, cap.rec, fs_rec, rep.summary(), info))
+            # Saved before it is analysed, so a recording is never lost to a refused analysis.
+            saved = save_sweep_capture(CAPTURE_DIR, spec, fs, cap.rec, fs_rec, {}, info)
+            try:
+                rep = analyze_sweep(sched, spec, cap.rec, fs_rec, info, gate, band)
+            except ValueError as err:
+                raise ValueError(f"{err}. The recording is kept in {saved.name}") from err
+            rep.info["saved_to"] = str(saved)
             return rep
 
         win._start(job, f"ACQUIRING  about {spec.dur + 7:.0f} s ...", self.on_report)

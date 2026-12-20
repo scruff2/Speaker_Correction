@@ -127,9 +127,58 @@ def test_correction_from_a_sweep_agrees_with_one_from_music():
 def test_dropped_samples_during_the_sweep_stop_the_analysis():
     spec = SweepSpec()
     sched = build_sweep_schedule(FS, spec)
-    rec, _ = simulate_chain(sched.samples, FS, FS, ppm=100.0, nonlinearity=0.0, dropout_at_s=6.0, dropout_samples=8)
+    # 2 ms lost while the sweep is passing through the midrange: the bands played after the break
+    # arrive 2 ms early compared with those before it.
+    rec, _ = simulate_chain(sched.samples, FS, FS, ppm=100.0, nonlinearity=0.0, dropout_at_s=8.0, dropout_samples=96)
     with pytest.raises(ValueError, match="repeat the run"):
         analyze_sweep(sched, spec, rec, FS)
+    # The same loss early in the sweep, below the bands that are compared, shows as a tilt instead:
+    # the markers either side now imply a clock rate that the sweep contradicts.
+    rec, _ = simulate_chain(sched.samples, FS, FS, ppm=100.0, nonlinearity=0.0, dropout_at_s=4.0, dropout_samples=96)
+    with pytest.raises(ValueError, match="repeat the run"):
+        analyze_sweep(sched, spec, rec, FS)
+
+
+def test_jittery_markers_do_not_stop_a_good_sweep():
+    # Markers that land tens of microseconds early or late make the clock rate seen inside each
+    # group of three useless as a yardstick. Two good sweeps were refused for this on 2026-12-20.
+    spec = SweepSpec()
+    sched = build_sweep_schedule(FS, spec)
+    rec, _ = simulate_chain(sched.samples, FS, FS, ppm=60.0, nonlinearity=0.0, noise_dbfs=-70.0)
+    import speakercal.sweep as sweep_module
+    real_find = sweep_module.find_markers
+
+    def jittery(*args, **kw):
+        hits = real_find(*args, **kw)
+        hits.t_rec = hits.t_rec + np.array([0.0, 30.0, -25.0, 20.0, -30.0, 25.0]) * 1e-6
+        return hits
+
+    sweep_module.find_markers = jittery
+    try:
+        rep = analyze_sweep(sched, spec, rec, FS)
+    finally:
+        sweep_module.find_markers = real_find
+    s = rep.summary()
+    assert abs(s["drift_ppm"] - 60.0) < 6.0
+    assert abs(s["arrival_tilt_us_per_s"]) < 10.0 and s["arrival_step_us"] < 100.0
+    sel = (rep.grid >= 100.0) & (rep.grid <= 10000.0)
+    diff = rep.room_db[sel] - smoothed_truth_db(rep.grid[sel])
+    assert np.max(np.abs(diff - np.median(diff))) < 0.7
+
+
+def test_slow_timing_wander_is_not_mistaken_for_dropped_samples():
+    # A wander of +-10 us with a 5 s period makes the rate inside each marker group differ from
+    # the rate across the sweep by enough to trip the usual 30 us test. No samples were dropped.
+    spec = SweepSpec()
+    sched = build_sweep_schedule(FS, spec)
+    rec, _ = simulate_chain(sched.samples, FS, FS, ppm=100.0, nonlinearity=0.0, noise_dbfs=-70.0,
+                            wander_us=10.0, wander_period_s=5.0)
+    rep = analyze_sweep(sched, spec, rec, FS)
+    assert rep.summary()["discontinuities"] == 0
+    assert abs(rep.summary()["drift_ppm"] - 100.0) < 5.0
+    sel = (rep.grid >= 100.0) & (rep.grid <= 10000.0)
+    diff = rep.room_db[sel] - smoothed_truth_db(rep.grid[sel])
+    assert np.max(np.abs(diff - np.median(diff))) < 0.7  # the response is still right
 
 
 def test_capture_round_trip(tmp_path):

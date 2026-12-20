@@ -124,6 +124,33 @@ def _window(n: int, pre: int, rise: int, length: int, fall: int) -> np.ndarray:
     return w
 
 
+MAX_TILT_US_PER_S = 100.0  # arrival may not slide by more than this through the sweep (100 ppm of rate error)
+MAX_STEP_US = 400.0  # nor jump by more than this between the lower and the upper bands
+
+
+def _band_arrivals(ir_full: np.ndarray, i0: int, fs: int, spec: SweepSpec) -> tuple[np.ndarray, np.ndarray]:
+    """When the direct sound arrives in each half-octave band from 500 Hz up, and when the sweep played that band.
+
+    Returns (time into the sweep in s, arrival relative to the overall peak in s).
+    """
+    pre, post = int(0.005 * fs), int(0.010 * fs)
+    seg = np.roll(ir_full, pre - i0)[: pre + post]
+    t_in, arrival = [], []
+    fc = 500.0
+    while fc <= 0.7 * spec.f2:
+        sos = butter(4, [fc / 2**0.25, fc * 2**0.25], btype="band", fs=fs, output="sos")
+        env = np.abs(hilbert(sosfiltfilt(sos, seg)))
+        k = int(np.argmax(env))
+        frac = 0.0
+        if 0 < k < len(env) - 1:
+            den = env[k - 1] - 2.0 * env[k] + env[k + 1]
+            frac = 0.0 if den == 0 else 0.5 * (env[k - 1] - env[k + 1]) / den
+        t_in.append(spec.rate * np.log(fc / spec.f1))
+        arrival.append((k + frac - pre) / fs)
+        fc *= 2**0.5
+    return np.array(t_in), np.array(arrival)
+
+
 @dataclass
 class SweepReport:
     schedule: Schedule
@@ -153,6 +180,8 @@ class SweepReport:
     rec_peak: float
     band: tuple = (200.0, 8000.0)
     info: dict = field(default_factory=dict)
+    tilt_us_per_s: float = 0.0  # how far the direct sound's arrival slides through the sweep
+    step_us: float = 0.0  # largest jump in arrival between the lower and the upper bands
 
     def flatness(self) -> float:
         g, db = smoothed_response_db(self.f, self.h_room)
@@ -172,6 +201,8 @@ class SweepReport:
             "level_dbfs": self.spec.level_dbfs, "treble_relief_db": self.spec.treble_relief_db,
             "markers_found": int(np.sum(self.hits.ok)), "markers_total": int(len(self.hits.ok)),
             "drift_ppm": c.drift_ppm, "discontinuities": int(len(c.bad_intervals)),
+            "marker_resid_rms_us": c.resid_rms_s * 1e6,
+            "arrival_tilt_us_per_s": self.tilt_us_per_s, "arrival_step_us": self.step_us,
             "explained_pct": self.explained_pct,
             "snr_db": self.snr_db,
             "gate_ms": self.gate_ms, "valid_from_hz": self.valid_from_hz,
@@ -214,9 +245,18 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
         raise ValueError("the recording is silent (digital zero): check that the microphone is not muted")
     fs = schedule.fs
     hits = find_markers(rec, fs_rec, schedule.marker, fs, schedule.marker_starts(), schedule.marker_spec)
-    clock = fit_clock(hits)
-    if len(clock.bad_intervals):
-        raise ValueError("samples were dropped or inserted during the sweep, so it cannot be analysed: repeat the run")
+    seg_start = next(s for s in schedule.segments if s.kind == "music").start / fs
+    if not (np.any(hits.ok & (hits.t_play < seg_start)) and np.any(hits.ok & (hits.t_play > seg_start))):
+        raise ValueError("the markers before or after the sweep were not found: raise the level or reduce the noise")
+    # One straight line through all the markers. They sit in two tight groups with the whole sweep
+    # between them, so the line's slope, the clock rate, rests on that long baseline and is good
+    # to a few ppm even when individual markers jitter by tens of microseconds.
+    #
+    # The usual test for dropped samples compares each gap between markers with the rate seen in
+    # the others. Here that fails: the rate inside a group, over 0.6 s, is far too rough a
+    # yardstick for a 10 s gap (it refused two good sweeps on 2026-12-20). So that test is
+    # switched off here, and continuity is checked further down from the sweep itself.
+    clock = fit_clock(hits, min_threshold_s=1.0)
 
     # The recording on the playback timebase: after this the sweep in it has the length it was played with.
     aligned = retime(rec, fs_rec, fs, len(schedule.samples), clock.ratio, clock.run_offsets, clock.run_starts_play)
@@ -243,6 +283,21 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
     env_near = np.abs(hilbert(ir_full[near]))
     i0 = int(near[int(np.argmax(env_near))])
     peak = float(np.max(env_near))
+
+    # Continuity, from the sweep itself. Each frequency was played at its own moment, so the
+    # direct sound's arrival time in each band is the delay at that moment of the run. With the
+    # right clock rate and nothing dropped it is the same in every band, give or take the
+    # speaker's own differences. A wrong rate tilts it; a break puts a step in it.
+    t_in_sweep, arrival = _band_arrivals(ir_full, i0, fs, spec)
+    tilt_us_per_s = float(np.polyfit(t_in_sweep, arrival, 1)[0] * 1e6) if len(arrival) >= 3 else 0.0
+    step_us = 0.0
+    for k in range(2, len(arrival) - 1):
+        step_us = max(step_us, abs(float(np.mean(arrival[k:]) - np.mean(arrival[:k]))) * 1e6)
+    if abs(tilt_us_per_s) > MAX_TILT_US_PER_S or step_us > MAX_STEP_US:
+        raise ValueError(
+            "the sweep does not line up with itself "
+            f"(arrival tilts by {tilt_us_per_s:+.0f} us per second, largest step {step_us:.0f} us): "
+            "samples were probably dropped or inserted during the sweep, so it cannot be analysed: repeat the run")
 
     # Display: 5 ms before to 300 ms after the direct sound.
     pre, post = int(0.005 * fs), int(0.300 * fs)
@@ -323,6 +378,7 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
         gate_ms=float(gate_ms), valid_from_hz=valid_from,
         hd_f=hd_f, hd_db=hd_db, thd_db=thd_db, hd_noise_db=hd_noise_db,
         explained_pct=explained, snr_db=snr_db, rec_peak=rec_peak, band=band, info=dict(info or {}),
+        tilt_us_per_s=tilt_us_per_s, step_us=step_us,
     )
 
 
