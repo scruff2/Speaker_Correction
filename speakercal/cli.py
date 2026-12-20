@@ -334,26 +334,60 @@ def cmd_export(args) -> int:
     from .correct import Correction, export_corrected_wav
 
     left, right = Correction.load(args.left), Correction.load(args.right)
-    out = args.out or (CAPTURE_DIR.parent / "corrected" / f"{args.song.stem} (corrected).wav")
-    if Path(out).resolve() == args.song.resolve():
-        print("Refusing to overwrite the original song: choose another --out")
+    songs = _songs(args.song)
+    if not songs:
+        print("No WAV files found")
         return 2
-    try:
-        info = export_corrected_wav([left, right], args.song, Path(out))
-    except ValueError as err:
-        print(f"Aborted: {err}")
+    if args.out and len(songs) > 1:
+        print("--out names one file, so it takes one song: use --out-dir for several")
         return 2
-    rows = [
-        ("Left channel", f"{left.name}, from {left.source or 'unknown run'}"),
-        ("Right channel", f"{right.name}, from {right.source or 'unknown run'}"),
-        ("Corrected song", info["path"]),
-        ("Format", f"{info['seconds']:.1f} s, {info['channels']} channels, {info['sample_rate']} Hz, {info['bits']} bit"),
-        ("Level trim, both channels", f"{info['trim_db']:.1f} dB (peak {info['peak_before_dbfs']:.1f} -> {info['peak_after_dbfs']:.1f} dBFS)"),
-    ]
-    width = max(len(r[0]) for r in rows)
-    for name, val in rows:
-        print(f"  {name:<{width}}  {val}")
-    return 0
+    out_dir = args.out_dir or (CAPTURE_DIR.parent / "corrected")
+    print(f"  Left channel   {left.title}: {left.name}, from {left.source or 'unknown run'}")
+    print(f"  Right channel  {right.title}: {right.name}, from {right.source or 'unknown run'}")
+    done, failed = 0, 0
+    for song in songs:
+        out = Path(args.out) if args.out else out_dir / f"{song.stem} ({args.suffix}).wav"
+        if out.resolve() == song.resolve():
+            print(f"  {song.name}: not written, because that would replace the original")
+            failed += 1
+            continue
+        try:
+            info = export_corrected_wav([left, right], song, out)
+        except Exception as err:  # one unreadable file should not stop the rest
+            print(f"  {song.name}: not written, {err}")
+            failed += 1
+            continue
+        done += 1
+        print(f"  {Path(info['path']).name}")
+        print(f"      {info['seconds']:.0f} s, {info['channels']} channels, {info['sample_rate']} Hz, {info['bits']} bit; "
+              f"trim {info['trim_db']:.1f} dB (peak {info['peak_before_dbfs']:.1f} -> {info['peak_after_dbfs']:.1f} dBFS)")
+    print(f"{done} written to {Path(args.out).parent if args.out else out_dir}" + (f", {failed} not written" if failed else ""))
+    return 0 if done and not failed else 2
+
+
+def _songs(items) -> list[Path]:
+    """The WAV files named by a list of files, folders and wildcards, without repeats.
+
+    A file that is already a corrected copy, going by its name, is left out, so that a folder
+    can be given again without correcting anything twice.
+    """
+    import glob
+
+    found: list[Path] = []
+    for item in items:
+        p = Path(item)
+        if p.is_dir():
+            hits = sorted(q for q in p.iterdir() if q.suffix.lower() == ".wav")
+        elif any(ch in str(item) for ch in "*?"):
+            hits = sorted(Path(q) for q in glob.glob(str(item)) if q.lower().endswith(".wav"))
+        else:
+            hits = [p]
+        for q in hits:
+            if "(corrected" in q.stem.lower():
+                print(f"  {q.name}: skipped, it is already a corrected copy")
+            elif q not in found:
+                found.append(q)
+    return found
 
 
 def main(argv=None) -> int:
@@ -375,10 +409,12 @@ def main(argv=None) -> int:
     w.set_defaults(func=cmd_sweep)
 
     e = sub.add_parser("export", help="write a corrected stereo song, each channel through its own correction")
-    e.add_argument("--song", type=Path, required=True, help="stereo WAV file")
+    e.add_argument("--song", nargs="+", required=True, help="stereo WAV files, folders of them, or wildcards")
     e.add_argument("--left", type=Path, required=True, help="correction for the left speaker (.npz)")
     e.add_argument("--right", type=Path, required=True, help="correction for the right speaker (.npz)")
-    e.add_argument("--out", type=Path, help="where to write it (default: corrected\\<name> (corrected).wav)")
+    e.add_argument("--out", type=Path, help="exact file to write, for one song")
+    e.add_argument("--out-dir", type=Path, help="folder to write to (default: corrected\\)")
+    e.add_argument("--suffix", default="corrected", help="what goes in brackets after the song's name (default: corrected)")
     e.set_defaults(func=cmd_export)
 
     m = sub.add_parser("music", help="play a music excerpt, record it and compare with the original")

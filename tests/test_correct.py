@@ -139,6 +139,38 @@ def test_export_can_give_each_channel_its_own_correction(tmp_path):
         export_corrected_wav([left], src, tmp_path / "bad.wav")
 
 
+def test_export_command_takes_several_songs_and_folders(tmp_path, capsys):
+    from speakercal import cli
+
+    f, h = synthetic_response()
+    left, right = design_correction(f, h, BAND, label="Left"), design_correction(f, np.ones_like(h), BAND, label="Right")
+    lp, rp = left.save(tmp_path / "c1"), right.save(tmp_path / "c2")
+    rng = np.random.default_rng(5)
+    album = tmp_path / "album"
+    album.mkdir()
+    for name in ("one.wav", "two.wav", "two (corrected).wav"):
+        wavfile.write(album / name, 44100, (np.clip(rng.normal(0.0, 0.1, size=(22050, 2)), -1, 1) * 32767).astype(np.int16))
+    single = tmp_path / "single.wav"
+    wavfile.write(single, 44100, (np.clip(rng.normal(0.0, 0.1, size=(22050, 2)), -1, 1) * 32767).astype(np.int16))
+    (album / "notes.txt").write_text("not a song")
+    out = tmp_path / "out"
+    code = cli.main(["export", "--left", str(lp), "--right", str(rp), "--out-dir", str(out), "--suffix", "corrected, test",
+                     "--song", str(album), str(single), str(single)])
+    assert code == 0
+    # Each song once; the copy that was already corrected and the text file are left alone.
+    assert sorted(p.name for p in out.iterdir()) == ["one (corrected, test).wav", "single (corrected, test).wav",
+                                                    "two (corrected, test).wav"]
+    assert "3 written" in capsys.readouterr().out
+    # A file that cannot be read is reported and the others are still written.
+    (tmp_path / "broken.wav").write_bytes(b"not audio")
+    code = cli.main(["export", "--left", str(lp), "--right", str(rp), "--out-dir", str(tmp_path / "out2"),
+                     "--song", str(tmp_path / "broken.wav"), str(single)])
+    assert code == 2 and (tmp_path / "out2" / "single (corrected).wav").exists()
+    # --out names one file, so it cannot take two songs.
+    assert cli.main(["export", "--left", str(lp), "--right", str(rp), "--out", str(tmp_path / "x.wav"),
+                     "--song", str(album)]) == 2
+
+
 def test_export_keeps_the_format_and_avoids_clipping(tmp_path):
     f, h = synthetic_response()
     c = design_correction(f, h, BAND)

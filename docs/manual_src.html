@@ -567,6 +567,19 @@
 <p>Each speaker needs the correction that was measured for it. This writes a corrected copy of a stereo song with the left channel through one correction and the right channel through another:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli export --song "C:\path\to\song.wav" --left "corrections\correction_LEFT.npz" --right "corrections\correction_RIGHT.npz"</code></pre>
 <p>Both channels are turned down by the same amount to keep the peaks in range, so the balance between them is unchanged. The file keeps the song's sample rate and bit depth and is written to <code>corrected\</code> unless <code>--out</code> says otherwise. The original is never changed.</p>
+<p><code>--song</code> takes any number of WAV files, folders and wildcards, so a whole album is one command:</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli export --song "C:\path\to\album folder" --left "corrections\correction_LEFT.npz" --right "corrections\correction_RIGHT.npz" --suffix "corrected, LRS+"</code></pre>
+<div class="tablewrap"><table>
+  <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>--song</code></td><td>required</td><td>One or more stereo WAV files, folders of them, or wildcards such as <code>"D:\rips\*.wav"</code>. A folder is not searched below its top level.</td></tr>
+  <tr><td><code>--left</code>, <code>--right</code></td><td>required</td><td>The correction file for each speaker</td></tr>
+  <tr><td><code>--suffix</code></td><td>corrected</td><td>What goes in brackets after the song's name in the new file</td></tr>
+  <tr><td><code>--out-dir</code></td><td><code>corrected\</code></td><td>Folder to write to</td></tr>
+  <tr><td><code>--out</code></td><td></td><td>An exact file name, for a single song</td></tr>
+</table></div>
+<p>Each song gets its own level trim, chosen from its own peaks. A file whose name already contains "(corrected" is skipped, so a folder can be given again without correcting anything twice. A file that cannot be read is reported and the rest are still written. Only WAV files are handled; convert FLAC or MP3 to WAV first.</p>
+<h3 id="drop-file">Dropping songs on a file</h3>
+<p>The project folder holds <code>Correct songs for LRS+.bat</code>. In File Explorer, select WAV files or a folder of them and drop them on it. A window lists each corrected copy as it is written to <code>corrected\</code> and waits for a key. It runs the command above with the two corrections named near the top of the file; to use other corrections, open the file in Notepad and change the two file names and the suffix. The corrections' file names are shown in the front panel under View corrections.</p>
 
 <p>To run the automated tests:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m pytest tests -q</code></pre>
