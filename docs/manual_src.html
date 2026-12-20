@@ -216,7 +216,8 @@
 <h2 id="start">3. Starting the software</h2>
 <p>The project folder contains its own Python environment in <code>.venv</code>. From a PowerShell window in the project folder:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.scope_ui</code></pre>
-<p>To open it without a console window, use <code>pythonw.exe</code> in place of <code>python.exe</code>. To open a saved capture directly:</p>
+<p>On the measuring laptop there is also a <b>speakercal</b> shortcut on the Desktop, which does the same without a console window. It can be pinned to the taskbar or the Start menu from its right-click menu. The shortcut points at this project folder, so it stops working if the folder is moved or renamed; the icon itself is <code>speakercal\speakercal.ico</code>, drawn by <code>tools\make_icon.py</code>.</p>
+<p>To open it without a console window from the command line, use <code>pythonw.exe</code> in place of <code>python.exe</code>. To open a saved capture directly:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.scope_ui --load "captures\sync_20261219_104024.npz"</code></pre>
 <div class="scroll"><table>
   <tr><th>Option</th><th>Meaning</th></tr>

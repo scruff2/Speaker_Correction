@@ -627,7 +627,19 @@ def main(argv=None) -> int:
                     help="music mode: what the lower-left plot shows (sweep = residual vs model length)")
     args = ap.parse_args(argv)
 
+    if sys.platform == "win32":
+        # Give the program its own identity on the taskbar. Without this Windows groups
+        # the window under the Python interpreter and shows Python's icon.
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("speakercal.frontpanel")
+        except Exception:
+            pass
     app = QtWidgets.QApplication(sys.argv[:1])
+    icon_file = Path(__file__).with_name("speakercal.ico")
+    if icon_file.exists():
+        app.setWindowIcon(QtGui.QIcon(str(icon_file)))
     app.setStyleSheet(STYLE)
     win = ScopeWindow()
     if args.size:
