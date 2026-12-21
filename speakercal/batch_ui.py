@@ -489,7 +489,9 @@ class CorrectSongsDialog(QtWidgets.QDialog):
     def remember(self):
         """Keep the present setup for the next time the window is opened."""
         left, right = self.chosen("Left"), self.chosen("Right")
-        self.settings = {"left": Path(left.path).name if left and left.path else "",
+        # Other windows keep their own entries in the same file; those are left as they are.
+        self.settings = {**load_settings(self.settings_path),
+                         "left": Path(left.path).name if left and left.path else "",
                          "right": Path(right.path).name if right and right.path else "",
                          "suffix": self.ed_suffix.text().strip(), "out_dir": self.ed_dir.text().strip(),
                          "songs_folder": str(self.start_dir),

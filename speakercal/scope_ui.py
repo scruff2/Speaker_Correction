@@ -88,8 +88,25 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.act_batch.triggered.connect(lambda: self.music.open_batch())
         self.act_view = tools.addAction("&View corrections...")
         self.act_view.triggered.connect(lambda: self.music.open_viewer())
+        tools.addSeparator()
+        self.act_live = tools.addAction("&Live correction...")
+        self.act_live.setShortcut("Ctrl+L")
+        self.act_live.setStatusTip("Switch the correction installed in Equalizer APO on and off while music plays")
+        self.act_live.triggered.connect(self.open_live)
+        self.live_window = None
         self.busy_widgets += [self.btn_run, self.btn_sim, self.btn_load, self.cb_mode]
         self._refresh_devices()
+
+    def open_live(self):
+        """The switch for the correction installed in Equalizer APO. It is a window of its own, not owned
+        by this one, so it stays up when the front panel is minimised."""
+        from .apo_live_ui import LiveCorrectionWindow
+
+        if self.live_window is None:
+            self.live_window = LiveCorrectionWindow(CAPTURE_DIR.parent / "correct_songs_settings.json")
+        self.live_window.show()
+        self.live_window.raise_()
+        self.live_window.activateWindow()
 
     def showEvent(self, event):
         super().showEvent(event)

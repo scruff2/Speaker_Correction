@@ -178,17 +178,19 @@ README.txt              this file
 
 To use it
 ---------
-1. Install Equalizer APO. In its Configurator, tick the playback device the
-   speakers are on, and restart when asked.
+1. Install Equalizer APO. In its Device Selector (Configurator in older
+   versions), tick the playback device the speakers are on, and restart when
+   asked. The device must be connected and switched on to be listed.
 2. Copy this whole folder into Equalizer APO's config folder, normally
    C:\\Program Files\\EqualizerAPO\\config
-   Windows will ask for administrator permission.
 3. Open config.txt in that folder and make its only active lines
        Include: {stem}\\{stem}.txt
    Put a # in front of any other line to switch it off. The change takes
    effect as soon as the file is saved.
-4. Play something. To hear the difference, put a # in front of the Include
-   line, save, then take it out again.
+4. Play something. To hear the difference, open Tools > Live correction in
+   speakercal: its button switches the correction in and out while music
+   plays. By hand: put a # in front of the Include line, save, then take it
+   out again.
 
 To check it by measurement
 --------------------------

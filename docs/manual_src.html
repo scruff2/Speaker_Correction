@@ -942,10 +942,10 @@
 <figure><img src="images/apo_export.png" alt="The Export for Equalizer APO window after an export"><figcaption>Export for Equalizer APO, after pressing EXPORT. The two numbered lines are what remains to be done by hand.</figcaption></figure>
 <ol>
   <li><b>Export the pair.</b> In the Correct songs window choose the Left and Right corrections, then press <b>Export for Equalizer APO...</b>. Give the export a name, leave Device at "Any device" unless Equalizer APO is installed on more than one, and press <b>EXPORT</b>. A folder of that name is written under <code>equalizer_apo\</code>.</li>
-  <li><b>Install Equalizer APO.</b> In its Configurator, tick the playback device the speakers are on, and restart when asked.</li>
-  <li><b>Copy the exported folder</b> into Equalizer APO's config folder, normally <code>C:\Program Files\EqualizerAPO\config</code>. Windows asks for administrator permission.</li>
+  <li><b>Install Equalizer APO.</b> In its Device Selector (Configurator in older versions), tick the playback device the speakers are on, and restart when asked. The device has to be connected and switched on to be listed; if it was not, open the Device Selector again from the Start menu once it is.</li>
+  <li><b>Copy the exported folder</b> into Equalizer APO's config folder, normally <code>C:\Program Files\EqualizerAPO\config</code>. With version 1.4.2 that folder could be written without administrator permission.</li>
   <li><b>Edit <code>config.txt</code></b> in that folder so that its only active line is the Include line the export window shows, for example <code>Include: LRS_listening_position\LRS_listening_position.txt</code>. Put a # in front of any other line. The change takes effect when the file is saved.</li>
-  <li><b>Compare by ear.</b> Put a # in front of the Include line and save to switch the correction off; take it out to switch it on.</li>
+  <li><b>Compare by ear</b> with the <a href="#live-correction">Live correction</a> window, which switches the correction in and out while music plays.</li>
 </ol>
 <div class="tablewrap"><table>
   <tr><th>File in the folder</th><th>What it is</th></tr>
@@ -961,7 +961,25 @@
   <li><b>Do not play corrected files through it.</b> That applies the correction twice. With Equalizer APO active, play the originals.</li>
   <li><b>Failures are silent.</b> A Device line that does not match, a mistyped line in config.txt, or a filter file at the wrong sample rate simply leaves the sound uncorrected. The shared-mode measurement above is the check.</li>
   <li><b>After measuring again,</b> export under the same name and copy the folder over the old one. Equalizer APO reloads files in its config folder when they change.</li>
-  <li><b>Not yet tried with Equalizer APO installed.</b> The files are checked against the corrected songs (a song passed through the 44.1 kHz filter file matches the corrected file to within its dither) and written to Equalizer APO's published configuration format, but as of 2026-12-20 they have not been loaded into it on this system.</li>
+  <li><b>What has been tried.</b> Equalizer APO 1.4.2 with the RR2160 and the LRS+, on 2026-12-20. Its own test program (Benchmark.exe, which runs the installed configuration on a file with no sound) gave the designed gain to 0.02 dB rms at 44.1, 48, 88.2 and 96 kHz, and left other devices untouched. Sweeps through the speakers with the correction on and off differed by the designed gain and the 6 dB of headroom: level &minus;6.03 and &minus;5.95 dB, and the corrected response within 0.1 dB rms of the prediction. With no correction loaded, the Windows mixer path and exclusive mode measured the same to 0.02 dB rms.</li>
+</ul>
+<h4 id="live-correction">Comparing by ear: the Live correction window</h4>
+<p>Once a correction is installed in Equalizer APO, <b>Tools &gt; Live correction...</b> (Ctrl+L) opens a small window with one large button. It switches the correction in and out while music plays, from any player or a browser, so that the two can be compared directly. The window is not tied to the front panel: it stays up when the front panel is minimised, and by default it stays on top of other windows.</p>
+<figure><img src="images/live_correction.png" alt="The Live correction window with the correction on, and bypassed"><figcaption>The Live correction window with the correction on (left) and bypassed (right). Bypassed, the sound is played at &minus;5.3 dB with no filter, which is as loud as the corrected sound.</figcaption></figure>
+<div class="scroll"><table>
+  <tr><th>Control</th><th>Function</th></tr>
+  <tr><td>The large button</td><td>Shows the present state and switches to the other one. The space bar does the same while the window is active. Green <b>CORRECTION ON</b>: the correction is applied. Amber <b>BYPASSED</b>: no filter, loudness kept. Red <b>OFF</b>: nothing of the correction is left.</td></tr>
+  <tr><td>Keep the loudness when the correction is out</td><td>Ticked, switching out goes to BYPASSED: the uncorrected sound is turned down to the loudness of the corrected sound, and the two differ in tone only. Unticked, switching out goes to OFF, and the uncorrected sound is louder by about the headroom. Keep it ticked for a comparison: a louder sound is easily taken for a better one.</td></tr>
+  <tr><td>Keep this window on top</td><td>Keeps the switch in view over the player.</td></tr>
+  <tr><td>Installed in Equalizer APO</td><td>What <code>config.txt</code> brings in: the export's name, the two corrections it was made from, the playback device it is limited to, and the level in the present state.</td></tr>
+  <tr><td>The last line</td><td>When the switch was last used. In amber: a reason there is nothing to switch, or a note that <code>config.txt</code> holds other active lines, which act in every state.</td></tr>
+</table></div>
+<ul>
+  <li><b>How the bypass level is set.</b> The correction's headroom, plus the average change in loudness the correction makes: its power gain averaged with every octave from 20 Hz to 20 kHz counted equally, over both speakers. For the LRS+ pair that is &minus;6.0 + 0.7 = &minus;5.3 dB. One song measured +0.3 dB (left) and +1.2 dB (right) through the same corrections, so the match is good to a few tenths of a decibel overall, and the balance between the speakers is the uncorrected one.</li>
+  <li><b>What it changes.</b> One line of <code>config.txt</code>: the Include line of the correction. On, it names the correction's file; bypassed, a file <i>name</i>_bypass.txt that the window writes into the correction's folder; off, the line has a # in front. Every other line is left as it is. Equalizer APO takes up the change within about a second.</li>
+  <li><b>The setting stays.</b> Closing the window does not switch the correction back on. If the sound seems to have lost its correction, look here first.</li>
+  <li><b>It does not install anything.</b> If <code>config.txt</code> does not include a correction exported by speakercal, the button is greyed and the last line says so.</li>
+  <li><b>Not a blind test.</b> You know which state you are in, and expectation colours what is heard. For a fairer comparison have someone else work the switch with the window out of your sight.</li>
 </ul>
 <p>A correction can also be designed from a sweep instead of a music run. <a href="#sweep-vs-music">Sweep or music</a> in section 16 sets out what each does better.</p>
 <h4>Choosing the settings</h4>
