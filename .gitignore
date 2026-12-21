@@ -10,3 +10,5 @@ captures/
 corrected/
 # what the Correct songs window was last set to (holds local folder names)
 correct_songs_settings.json
+# exports for Equalizer APO: made from the corrections, so not kept
+equalizer_apo/

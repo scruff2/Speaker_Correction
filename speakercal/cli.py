@@ -368,6 +368,30 @@ def cmd_export(args) -> int:
     return 0 if done and not failed else 2
 
 
+def cmd_apo(args) -> int:
+    """Write a left and a right correction as files for Equalizer APO, the system-wide equaliser."""
+    from .apo import RATES, export_apo
+    from .correct import Correction
+
+    left, right = Correction.load(args.left), Correction.load(args.right)
+    out_dir = args.out_dir or (CAPTURE_DIR.parent / "equalizer_apo")
+    info = export_apo(left, right, out_dir, args.name, args.device or "", args.rates or RATES, args.preamp)
+    rows = [
+        ("Left speaker", f"{left.title}: {left.name}"),
+        ("Right speaker", f"{right.title}: {right.name}"),
+        ("Folder", str(info["folder"])),
+        ("Exact filter at", ", ".join(f"{fs} Hz" for fs in info["rates"]) or "no rate: graphic equaliser only"),
+        ("Headroom", f"{info['preamp_db']:.1f} dB"),
+        ("Device line", info["device"] or "none: every device Equalizer APO is installed on"),
+        ("Line for config.txt", info["include"]),
+    ]
+    width = max(len(r[0]) for r in rows)
+    for name, val in rows:
+        print(f"  {name:<{width}}  {val}")
+    print("README.txt in that folder says how to put it to use.")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="speakercal")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -385,6 +409,16 @@ def main(argv=None) -> int:
     w.add_argument("--sim", action="store_true")
     w.add_argument("--ppm", type=float, default=100.0)
     w.set_defaults(func=cmd_sweep)
+
+    a = sub.add_parser("apo", help="write a left and a right correction as files for Equalizer APO")
+    a.add_argument("--left", type=Path, required=True, help="correction for the left speaker (.npz)")
+    a.add_argument("--right", type=Path, required=True, help="correction for the right speaker (.npz)")
+    a.add_argument("--name", default="speakercal", help="name of the folder and files (letters, digits, - and _ are kept)")
+    a.add_argument("--device", help='words from the playback device name, e.g. "RR2160"; omit to apply to every device')
+    a.add_argument("--rates", type=int, nargs="*", help="sample rates to write the exact filter for (default 44100 48000 88200 96000)")
+    a.add_argument("--preamp", type=float, help="headroom in dB (default: the largest boost, rounded up to 0.5 dB)")
+    a.add_argument("--out-dir", type=Path, help="where the folder goes (default: equalizer_apo\\)")
+    a.set_defaults(func=cmd_apo)
 
     e = sub.add_parser("export", help="write a corrected stereo song, each channel through its own correction")
     e.add_argument("--song", nargs="+", required=True, help="stereo WAV files, folders of them, or wildcards")

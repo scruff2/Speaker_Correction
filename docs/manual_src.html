@@ -578,6 +578,18 @@
   <tr><td><code>--out</code></td><td></td><td>An exact file name, for a single song</td></tr>
 </table></div>
 <p>Each song gets its own level trim, chosen from its own peaks. A file whose name already contains "(corrected" is skipped, so a folder can be given again without correcting anything twice. A file that cannot be read is reported and the rest are still written. Only WAV files are handled; convert FLAC or MP3 to WAV first.</p>
+<h3>Files for Equalizer APO</h3>
+<p>Writes a left and a right correction as a folder of files for the system-wide equaliser Equalizer APO. See <a href="#equalizer-apo">Correcting everything that is played</a> for what to do with the folder.</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli apo --left "corrections\correction_LEFT.npz" --right "corrections\correction_RIGHT.npz" --name "LRS+ listening position"</code></pre>
+<div class="tablewrap"><table>
+  <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>--left</code>, <code>--right</code></td><td>required</td><td>The correction file for each speaker</td></tr>
+  <tr><td><code>--name</code></td><td>speakercal</td><td>Names the folder and the files. Anything but letters, digits, hyphen and underscore becomes an underscore.</td></tr>
+  <tr><td><code>--device</code></td><td>none</td><td>Words from the playback device's name, to limit the correction to that device. Without it the correction applies to every device Equalizer APO is installed on.</td></tr>
+  <tr><td><code>--rates</code></td><td>44100 48000 88200 96000</td><td>Sample rates to write the exact filter for</td></tr>
+  <tr><td><code>--preamp</code></td><td>the largest boost</td><td>Headroom in dB</td></tr>
+  <tr><td><code>--out-dir</code></td><td><code>equalizer_apo\</code></td><td>Where the folder goes</td></tr>
+</table></div>
 <h3 id="drop-file">Dropping songs on a file</h3>
 <p>The front panel does the same job with more to look at: see <a href="#correct-songs">Correcting several songs for two speakers</a>. The project folder holds <code>Correct songs for LRS+.bat</code>. In File Explorer, select WAV files or a folder of them and drop them on it. A window lists each corrected copy as it is written to <code>corrected\</code> and waits for a key. It runs the command above with the two corrections named near the top of the file; to use other corrections, open the file in Notepad and change the two file names and the suffix. The corrections' file names are shown in the front panel under View corrections.</p>
 
@@ -923,6 +935,32 @@
   <li><b>The setup is remembered.</b> The pair, the folder, the name ending and the folder you last added songs from come back the next time the window opens. They are kept in <code>correct_songs_settings.json</code> in the project folder.</li>
   <li><b>WAV files only.</b> Convert FLAC or MP3 to WAV first.</li>
   <li><b>The files are the same as the command's.</b> The window and the <code>export</code> command in section 11 run the same code; with the same pair they write identical files.</li>
+</ul>
+<h4 id="equalizer-apo">Correcting everything that is played: Equalizer APO</h4>
+<p>Corrected files are one way to apply a pair of corrections. The other is to load the pair into a system-wide equaliser, which then filters everything Windows plays to the device: any player, a browser, a streaming service. Nothing has to be re-made, and the filter is the same one the corrected files are made with. speakercal writes the files for <b>Equalizer APO</b>, a free equaliser of that kind. Installing it, and pointing it at the files, is done by hand.</p>
+<figure><img src="images/apo_export.png" alt="The Export for Equalizer APO window after an export"><figcaption>Export for Equalizer APO, after pressing EXPORT. The two numbered lines are what remains to be done by hand.</figcaption></figure>
+<ol>
+  <li><b>Export the pair.</b> In the Correct songs window choose the Left and Right corrections, then press <b>Export for Equalizer APO...</b>. Give the export a name, leave Device at "Any device" unless Equalizer APO is installed on more than one, and press <b>EXPORT</b>. A folder of that name is written under <code>equalizer_apo\</code>.</li>
+  <li><b>Install Equalizer APO.</b> In its Configurator, tick the playback device the speakers are on, and restart when asked.</li>
+  <li><b>Copy the exported folder</b> into Equalizer APO's config folder, normally <code>C:\Program Files\EqualizerAPO\config</code>. Windows asks for administrator permission.</li>
+  <li><b>Edit <code>config.txt</code></b> in that folder so that its only active line is the Include line the export window shows, for example <code>Include: LRS_listening_position\LRS_listening_position.txt</code>. Put a # in front of any other line. The change takes effect when the file is saved.</li>
+  <li><b>Compare by ear.</b> Put a # in front of the Include line and save to switch the correction off; take it out to switch it on.</li>
+</ol>
+<div class="tablewrap"><table>
+  <tr><th>File in the folder</th><th>What it is</th></tr>
+  <tr><td><i>name</i>.txt</td><td>The configuration to include. It picks the filter file for the device's sample rate, and turns everything down by the largest boost (6 dB with the usual limit) so that the boost cannot overload.</td></tr>
+  <tr><td><i>name</i>_44100.wav, _48000, _88200, _96000</td><td>The filter itself at each sample rate, as a stereo impulse response: left channel for the left speaker, right for the right. Each is 171 ms long.</td></tr>
+  <tr><td><i>name</i>_graphic_eq.txt</td><td>The same two curves as a graphic equaliser with 24 points per octave, which works at any sample rate. The main configuration falls back to it at a rate with no filter file. It follows the curves to about 0.1 dB rms; sharp corners are rounded by up to 0.7 dB.</td></tr>
+  <tr><td>README.txt</td><td>These steps, with the names filled in.</td></tr>
+</table></div>
+<ul>
+  <li><b>Headroom is fixed.</b> A corrected file is trimmed by just what that song needs, usually under 1 dB. A live filter cannot look ahead, so everything is turned down by the largest boost. Make it up with the amplifier's volume control.</li>
+  <li><b>Exclusive-mode playback goes around it.</b> Equalizer APO acts in the Windows mixer. A player set to exclusive mode or ASIO is not corrected. Streaming services and browsers use the mixer.</li>
+  <li><b>speakercal's own runs go around it too,</b> since they use exclusive mode, so an ordinary run still measures the speaker as it is. To measure the corrected result, untick <b>WASAPI exclusive</b> and run a sweep or a music run: Flatness in band should fall to about what the correction predicted. Do not design a new correction from such a run; it would be a correction on top of a correction.</li>
+  <li><b>Do not play corrected files through it.</b> That applies the correction twice. With Equalizer APO active, play the originals.</li>
+  <li><b>Failures are silent.</b> A Device line that does not match, a mistyped line in config.txt, or a filter file at the wrong sample rate simply leaves the sound uncorrected. The shared-mode measurement above is the check.</li>
+  <li><b>After measuring again,</b> export under the same name and copy the folder over the old one. Equalizer APO reloads files in its config folder when they change.</li>
+  <li><b>Not yet tried with Equalizer APO installed.</b> The files are checked against the corrected songs (a song passed through the 44.1 kHz filter file matches the corrected file to within its dither) and written to Equalizer APO's published configuration format, but as of 2026-12-20 they have not been loaded into it on this system.</li>
 </ul>
 <p>A correction can also be designed from a sweep instead of a music run. <a href="#sweep-vs-music">Sweep or music</a> in section 16 sets out what each does better.</p>
 <h4>Choosing the settings</h4>

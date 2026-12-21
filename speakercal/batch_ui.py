@@ -17,6 +17,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from .batch import (Job, correct_songs, describe_format, find_songs, is_corrected_copy, load_settings, pick_pair, plan,
                     save_settings, song_info)
+from .apo import RATES, device_pattern, export_apo, headroom_db, safe_name
 from .correct import Correction, list_corrections
 from .correction_view import fmt_freq, same_correction
 from .ui_common import BAD, BG, CH1, CH2, DIM, GOOD, WARN, set_log_freq_ticks
@@ -43,13 +44,15 @@ class _Batch(QtCore.QThread):
 
 class CorrectSongsDialog(QtWidgets.QDialog):
     def __init__(self, parent, correction_dir: Path, out_dir: Path, start_dir: Path | None = None,
-                 settings_path: Path | None = None):
+                 settings_path: Path | None = None, device_names=()):
         super().__init__(parent)
         self.setWindowTitle("Correct songs")
         self.setWindowFlag(QtCore.Qt.WindowMaximizeButtonHint, True)
         self.setAcceptDrops(True)
         self.correction_dir = Path(correction_dir)
         self.settings_path = settings_path
+        self.device_names = list(device_names)  # playback devices, as the front panel lists them
+        self.apo_dir = Path(out_dir).parent / "equalizer_apo"
         self.settings = load_settings(settings_path)  # the setup the window was last used with
         remembered = Path(self.settings.get("songs_folder", "")) if self.settings.get("songs_folder") else None
         self.start_dir = Path(start_dir) if start_dir else remembered if remembered and remembered.is_dir() else Path.home() / "Music"
@@ -82,7 +85,12 @@ class CorrectSongsDialog(QtWidgets.QDialog):
         self.lbl_pair.setWordWrap(True)
         self.lbl_pair.setStyleSheet(f"color: {DIM};")
         form.addWidget(self.lbl_pair, 4, 0)
-        form.setRowStretch(5, 1)
+        self.btn_apo = QtWidgets.QPushButton("Export for Equalizer APO...")
+        self.btn_apo.setToolTip("Write this pair as files for Equalizer APO, a system-wide equaliser for Windows.\n"
+                                "It then corrects everything played to the device, streaming included, with no\n"
+                                "corrected files.")
+        form.addWidget(self.btn_apo, 5, 0)
+        form.setRowStretch(6, 1)
         holder = QtWidgets.QWidget()
         holder.setLayout(form)
         holder.setMaximumWidth(330)
@@ -174,6 +182,7 @@ class CorrectSongsDialog(QtWidgets.QDialog):
             row.addWidget(b)
         lay.addLayout(row)
 
+        self.btn_apo.clicked.connect(self.open_apo_export)
         self.btn_files.clicked.connect(self._add_files_dialog)
         self.btn_folder.clicked.connect(self._add_folder_dialog)
         self.btn_remove.clicked.connect(self.remove_selected)
@@ -279,6 +288,23 @@ class CorrectSongsDialog(QtWidgets.QDialog):
                 parts.append(f"<span style='color:{colour}'>{side} {float(c.gain_at(np.array([hz]))[0]):+.1f} dB</span>")
         self.readout.setText(f"{fmt_freq(hz)} &nbsp; " + " &nbsp; ".join(parts))
 
+    def open_apo_export(self):
+        left, right = self.chosen("Left"), self.chosen("Right")
+        if left is None or right is None:
+            return
+        apo = self.settings.get("apo", {}) if isinstance(self.settings.get("apo"), dict) else {}
+        dlg = ApoExportDialog(self, left, right, self.device_names, Path(apo.get("out_dir") or self.apo_dir),
+                              apo.get("name") or self._apo_name(), apo.get("device", ""))
+        dlg.exec()
+        self.apo_setup = dlg.setup()
+        self.remember()
+
+    def _apo_name(self) -> str:
+        """A first name for the export: the name ending without its leading "corrected"."""
+        s = self.ed_suffix.text().strip()
+        s = s[len("corrected"):].lstrip(" ,") if s.lower().startswith("corrected") else s
+        return s or "speakercal"
+
     # ---------------------------------------------------------------- songs
     def add_paths(self, paths) -> tuple[int, int]:
         """Add files and folders to the list. Returns (songs added, files left out)."""
@@ -358,6 +384,7 @@ class CorrectSongsDialog(QtWidgets.QDialog):
         for w in (self.btn_files, self.btn_folder, self.btn_clear, self.btn_dir, self.ed_dir, self.ed_suffix,
                   self.cmb["Left"], self.cmb["Right"]):
             w.setEnabled(not busy)
+        self.btn_apo.setEnabled(self.chosen("Left") is not None and self.chosen("Right") is not None)
         self.btn_remove.setEnabled(not busy and bool(self.tree.selectedItems()))
         self.btn_clear.setEnabled(not busy and bool(self.songs))
 
@@ -465,7 +492,8 @@ class CorrectSongsDialog(QtWidgets.QDialog):
         self.settings = {"left": Path(left.path).name if left and left.path else "",
                          "right": Path(right.path).name if right and right.path else "",
                          "suffix": self.ed_suffix.text().strip(), "out_dir": self.ed_dir.text().strip(),
-                         "songs_folder": str(self.start_dir)}
+                         "songs_folder": str(self.start_dir),
+                         "apo": getattr(self, "apo_setup", None) or self.settings.get("apo", {})}
         save_settings(self.settings_path, self.settings)
 
     def closeEvent(self, event):
@@ -474,3 +502,126 @@ class CorrectSongsDialog(QtWidgets.QDialog):
             self.batch.wait()
         self.remember()
         super().closeEvent(event)
+
+
+ANY_DEVICE = "Any device Equalizer APO is installed on"
+
+
+class ApoExportDialog(QtWidgets.QDialog):
+    """Write the chosen pair as files for Equalizer APO, and say what to do with them."""
+
+    def __init__(self, parent, left: Correction, right: Correction, device_names, out_dir: Path, name: str, device: str = ""):
+        super().__init__(parent)
+        self.setWindowTitle("Export for Equalizer APO")
+        self.left, self.right = left, right
+        self.info: dict | None = None
+        lay = QtWidgets.QVBoxLayout(self)
+        intro = QtWidgets.QLabel(
+            "Equalizer APO is a free system-wide equaliser for Windows. With this pair loaded in it, everything played "
+            "to the device in shared mode is corrected, streaming included, and no corrected files are needed. "
+            "This writes the files it needs; installing it and pointing it at them is done by hand.")
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        pair = QtWidgets.QLabel(f"<span style='color:{CH1}'>Left: {left.title}</span><br>"
+                                f"<span style='color:{CH2}'>Right: {right.title}</span>")
+        pair.setTextFormat(QtCore.Qt.RichText)
+        lay.addWidget(pair)
+
+        g = QtWidgets.QGridLayout()
+        self.ed_name = QtWidgets.QLineEdit(name)
+        self.ed_name.setToolTip("Names the folder and the files. Letters, digits, hyphen and underscore are kept;\n"
+                                "anything else becomes an underscore, so that the configuration cannot be misread.")
+        self.cmb_device = QtWidgets.QComboBox()
+        self.cmb_device.setEditable(True)
+        self.cmb_device.addItem(ANY_DEVICE)
+        for d in device_names:
+            pat = device_pattern(d)
+            if pat and self.cmb_device.findText(pat) < 0:
+                self.cmb_device.addItem(pat)
+        self.cmb_device.setCurrentText(device or ANY_DEVICE)
+        self.cmb_device.setToolTip("Limits the correction to one playback device. The words must all appear in the device's\n"
+                                   "name as Windows shows it. If they do not match, the correction is not applied and\n"
+                                   "nothing says so. The list is editable.")
+        self.ed_dir = QtWidgets.QLineEdit(str(out_dir))
+        self.btn_dir = QtWidgets.QPushButton("Browse...")
+        g.addWidget(QtWidgets.QLabel("Name"), 0, 0)
+        g.addWidget(self.ed_name, 0, 1, 1, 2)
+        g.addWidget(QtWidgets.QLabel("Device"), 1, 0)
+        g.addWidget(self.cmb_device, 1, 1, 1, 2)
+        g.addWidget(QtWidgets.QLabel("Folder"), 2, 0)
+        g.addWidget(self.ed_dir, 2, 1)
+        g.addWidget(self.btn_dir, 2, 2)
+        g.setColumnStretch(1, 1)
+        lay.addLayout(g)
+        self.lbl_plan = QtWidgets.QLabel("")
+        self.lbl_plan.setStyleSheet(f"color: {DIM};")
+        self.lbl_plan.setWordWrap(True)
+        lay.addWidget(self.lbl_plan)
+        self.txt = QtWidgets.QLabel("")
+        self.txt.setObjectName("value")
+        self.txt.setWordWrap(True)
+        self.txt.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        lay.addWidget(self.txt)
+        lay.addStretch(1)
+
+        row = QtWidgets.QHBoxLayout()
+        row.addStretch(1)
+        self.btn_open = QtWidgets.QPushButton("Open folder")
+        self.btn_open.setEnabled(False)
+        self.btn_export = QtWidgets.QPushButton("EXPORT")
+        self.btn_export.setObjectName("run")
+        self.btn_export.setMinimumWidth(110)
+        self.btn_close = QtWidgets.QPushButton("Close")
+        for b in (self.btn_open, self.btn_export, self.btn_close):
+            row.addWidget(b)
+        lay.addLayout(row)
+
+        self.btn_dir.clicked.connect(self._browse)
+        self.btn_open.clicked.connect(self._open)
+        self.btn_export.clicked.connect(self.export)
+        self.btn_close.clicked.connect(self.accept)
+        self.ed_name.textChanged.connect(lambda _: self._plan())
+        self.ed_dir.textChanged.connect(lambda _: self._plan())
+        self.setMinimumWidth(780)
+        self._plan()
+
+    def device(self) -> str:
+        text = self.cmb_device.currentText().strip()
+        return "" if text == ANY_DEVICE else text
+
+    def setup(self) -> dict:
+        return {"name": self.ed_name.text().strip(), "device": self.device(), "out_dir": self.ed_dir.text().strip()}
+
+    def _plan(self):
+        stem = safe_name(self.ed_name.text())
+        folder = Path(self.ed_dir.text().strip() or ".") / stem
+        rates = ", ".join(f"{fs / 1000:g}" for fs in RATES)
+        note = "  It exists: files of the same name are replaced." if folder.exists() else ""
+        self.lbl_plan.setText(f"Writes {folder}{note}\nExact filter at {rates} kHz, graphic equaliser at any other rate. "
+                              f"Headroom -{headroom_db(self.left, self.right):.1f} dB.")
+
+    def _browse(self):
+        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Folder for the export", self.ed_dir.text())
+        if path:
+            self.ed_dir.setText(str(Path(path)))
+
+    def _open(self):
+        if self.info is not None:
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(self.info["folder"])))
+
+    def export(self) -> bool:
+        try:
+            self.info = export_apo(self.left, self.right, Path(self.ed_dir.text().strip() or "."), self.ed_name.text(),
+                                   self.device())
+        except OSError as err:
+            self.txt.setText(f"Not written: {err}")
+            self.txt.setStyleSheet(f"color: {BAD};")
+            return False
+        self.txt.setStyleSheet(f"color: {GOOD};")
+        self.txt.setText(f"Written: {len(self.info['impulses']) + 3} files in {self.info['folder']}\n\n"
+                         "1. Copy that folder into C:\\Program Files\\EqualizerAPO\\config\n"
+                         f"2. In config.txt there, use the line:   {self.info['include']}\n\n"
+                         "README.txt in the folder has the full steps and how to check the result.")
+        self.btn_open.setEnabled(True)
+        self._plan()
+        return True
