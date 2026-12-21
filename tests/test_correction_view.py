@@ -26,6 +26,9 @@ def test_label_travels_with_the_correction(tmp_path):
                         corr_meta=meta["corr_meta"].replace(', "label": ""', ""))
     loaded = Correction.load(tmp_path / "correction_19990101_000000.npz")
     assert loaded.label == "" and loaded.title == "correction_19990101_000000"
+    # It has no stored prediction either: the figure shown is the old, rougher one, and is marked.
+    assert not loaded.prediction_is_exact and "older file" in loaded.describe()
+    assert back.prediction_is_exact and "older file" not in back.describe()
     # The label can be changed and written back without touching the curve.
     back.label = "Right"
     back.write(path)

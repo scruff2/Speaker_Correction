@@ -101,6 +101,10 @@ class Correction:
     created: str = ""
     path: str = ""
     label: str = ""  # which speaker or setup it is for, e.g. "Left"
+    # Smoothed response predicted with the correction in place, on the grid: the gain
+    # applied to the measured response first and the result smoothed. None in files
+    # saved before this was stored.
+    after_db: np.ndarray | None = None
 
     @property
     def name(self) -> str:
@@ -122,7 +126,8 @@ class Correction:
             f"limits +{self.max_boost_db:.0f} / -{self.max_cut_db:.0f} dB, "
             f"gain used {np.min(self.gain_db[inb]):+.1f} to {np.max(self.gain_db[inb]):+.1f} dB",
             f"response in band: {flatness_db(self.f, self.before_db, self.band):.1f} dB rms before, "
-            f"{flatness_db(self.f, self.predicted_db, self.band):.1f} dB rms predicted",
+            f"{flatness_db(self.f, self.predicted_db, self.band):.1f} dB rms predicted"
+            + ("" if self.prediction_is_exact else " (older file: reads too well)"),
         ]
         return "\n".join(lines)
 
@@ -137,8 +142,23 @@ class Correction:
         return np.interp(np.log(fr), np.log(self.f), self.gain_db, left=0.0, right=0.0)
 
     @property
+    def prediction_is_exact(self) -> bool:
+        """Whether the prediction was made the way the real chain works (see predicted_db)."""
+        return self.after_db is not None
+
+    @property
     def predicted_db(self) -> np.ndarray:
-        """The smoothed response the correction should give, on the grid."""
+        """The smoothed response the correction should give, on the grid.
+
+        The real chain applies the gain to the response as it is, fine structure
+        and all, and a measurement smooths the result afterwards. Where the gain
+        and the response both change quickly inside one smoothing window, that
+        is not the smoothed response plus the gain: the sum reads too flat.
+        The prediction stored at design time is made in the right order. Files
+        saved before it was stored fall back to the sum.
+        """
+        if self.after_db is not None:
+            return self.after_db
         return self.before_db + self.gain_db
 
     def fir(self, fs: int) -> np.ndarray:
@@ -167,8 +187,11 @@ class Correction:
 
     def arrays(self) -> dict:
         """What a capture or a correction file stores."""
-        return {"corr_f": self.f, "corr_gain_db": self.gain_db, "corr_before_db": self.before_db,
-                "corr_meta": json.dumps(self.meta())}
+        out = {"corr_f": self.f, "corr_gain_db": self.gain_db, "corr_before_db": self.before_db,
+               "corr_meta": json.dumps(self.meta())}
+        if self.after_db is not None:
+            out["corr_after_db"] = self.after_db
+        return out
 
     def save(self, folder: Path) -> Path:
         folder = Path(folder)
@@ -181,11 +204,14 @@ class Correction:
     @staticmethod
     def from_arrays(d, path: str = "") -> "Correction":
         m = json.loads(str(d["corr_meta"]))
+        keys = d.files if hasattr(d, "files") else d.keys()
+        after = np.asarray(d["corr_after_db"], dtype=np.float64) if "corr_after_db" in keys else None
         return Correction(
             f=np.asarray(d["corr_f"], dtype=np.float64), gain_db=np.asarray(d["corr_gain_db"], dtype=np.float64),
             before_db=np.asarray(d["corr_before_db"], dtype=np.float64), band=tuple(m["band"]),
             max_boost_db=m["max_boost_db"], max_cut_db=m["max_cut_db"], fraction=m["fraction"],
             target_db=m["target_db"], source=m.get("source", ""), created=m.get("created", ""), path=path, label=m.get("label", ""),
+            after_db=after,
         )
 
     @staticmethod
@@ -215,12 +241,19 @@ def smoothed_response_db(f: np.ndarray, h: np.ndarray, fraction: int = 6, applie
     that signal had a correction applied, pass it as `applied` (with the level
     trim that went with it): the result is then the response from the
     original music to the recording, which is what the listener gets.
+
+    The correction's gain goes onto the response before the smoothing, as it
+    does in the real chain. Adding it to the smoothed response instead reads
+    too flat wherever the gain is steep (1.5 dB at 87 dB per octave, measured).
     """
     grid = log_grid()
-    p = smooth_fractional_octave(f, np.abs(h) ** 2, grid, fraction)
+    power = np.abs(h) ** 2
+    if applied is not None:
+        power = power * 10.0 ** (applied.gain_at(f) / 10.0)
+    p = smooth_fractional_octave(f, power, grid, fraction)
     db = 10.0 * np.log10(np.maximum(p, 1e-30))
     if applied is not None:
-        db = db + applied.gain_at(grid) + trim_db
+        db = db + trim_db
     return grid, db
 
 
@@ -242,11 +275,18 @@ def design_correction(f: np.ndarray, h: np.ndarray, band: tuple[float, float] = 
         raise ValueError("the band holds no measured frequencies")
     target = float(np.median(chain_db[inb]))
     gain = np.clip(target - chain_db, -abs(max_cut_db), abs(max_boost_db)) * band_weight(grid, band)
-    return Correction(
+    c = Correction(
         f=grid, gain_db=gain, before_db=chain_db, band=(float(band[0]), float(band[1])),
         max_boost_db=float(abs(max_boost_db)), max_cut_db=float(abs(max_cut_db)), fraction=int(fraction),
         target_db=target, source=source, created=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), label=label,
     )
+    c.after_db = predict_response_db(c, f, h)
+    return c
+
+
+def predict_response_db(correction: Correction, f: np.ndarray, h: np.ndarray) -> np.ndarray:
+    """The smoothed response `correction` should give on a chain whose response is `h`, on the grid."""
+    return smoothed_response_db(f, h, correction.fraction, applied=correction)[1]
 
 
 def export_corrected_wav(correction, src: Path, dst: Path, ceiling_dbfs: float = -0.3) -> dict:

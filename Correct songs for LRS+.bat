@@ -7,8 +7,8 @@ rem To use other corrections, change the two file names below. The names are
 rem listed in the app under View corrections.
 setlocal
 set "HERE=%~dp0"
-set "LEFT=%HERE%corrections\correction_20261220_114716.npz"
-set "RIGHT=%HERE%corrections\correction_20261220_114718.npz"
+set "LEFT=%HERE%corrections\correction_20261220_200644.npz"
+set "RIGHT=%HERE%corrections\correction_20261220_200647.npz"
 set "SUFFIX=corrected, LRS+ listening position"
 
 if "%~1"=="" (

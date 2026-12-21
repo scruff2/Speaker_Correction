@@ -90,14 +90,16 @@ def test_corrected_run_is_flatter(tmp_path):
     # The prediction made at design time was right.
     grid, measured = after.response_db()
     inb = (grid >= BAND[0]) & (grid <= BAND[1])
-    assert np.max(np.abs((measured - trim_db - c.predicted_db)[inb])) < 1.0
-    # Without the original excerpt the figure falls back to chain response plus design gain.
-    # That version is flat by construction, so it agrees only roughly and reads too well.
+    assert np.max(np.abs((measured - trim_db - c.predicted_db)[inb])) < 0.1
+    # Adding the gain to the smoothed response, as the prediction once did, is off by close to 1 dB here.
+    assert np.max(np.abs((measured - trim_db - c.before_db - c.gain_db)[inb])) > 0.5
+    # Without the original excerpt the figure is computed from the chain's response and the design
+    # gain, with the gain applied before the smoothing. It agrees with the direct measurement.
     composed, _, _ = measure(corrected, c, trim_db)
     assert not composed.measured_from_original
     diff = np.abs((composed.response_db()[1] - measured)[inb])
-    assert np.mean(diff) < 0.5 and np.max(diff) < 1.5
-    assert composed.flatness() <= after.flatness()
+    assert np.max(diff) < 0.1
+    assert abs(composed.flatness() - after.flatness()) < 0.02
 
     # The correction and the original excerpt travel with the capture.
     path = save_music_capture(tmp_path, corrected, FS, [rec], FS, {}, {"source": "test"}, c, trim_db, music)
@@ -110,6 +112,48 @@ def test_corrected_run_is_flatter(tmp_path):
     loaded = Correction.load(saved)
     assert np.allclose(loaded.gain_db, c.gain_db)
     assert loaded.band == BAND and loaded.name == saved.stem
+
+
+def reflective_response(n=1 << 17):
+    """A speaker in a room: direct sound and three reflections, so the response has fine structure."""
+    ir = np.zeros(n)
+    for ms, a in ((0.0, 1.0), (1.9, 0.6), (4.1, -0.5), (9.0, 0.4)):
+        ir[int(round(ms * 1e-3 * FS))] += a
+    return np.fft.rfftfreq(n, 1.0 / FS), np.fft.rfft(ir)
+
+
+def test_prediction_applies_the_gain_before_smoothing(tmp_path):
+    from speakercal.correct import predict_response_db, smooth_fractional_octave
+
+    f, h = reflective_response()
+    c = design_correction(f, h, BAND, max_boost_db=6.0)
+    inb = (c.f >= BAND[0]) & (c.f <= BAND[1])
+    # What a measurement of the corrected chain gives: the real filter on the real response, then smoothing.
+    g = np.fft.rfft(c.fir(FS), 2 * (len(f) - 1))
+    truth = 10.0 * np.log10(smooth_fractional_octave(f, np.abs(h * g) ** 2, c.f, c.fraction))
+    assert c.prediction_is_exact
+    assert np.max(np.abs((c.predicted_db - truth)[inb])) < 0.2
+    # Adding the gain to the smoothed response instead is off by much more, and reads flatter than the truth.
+    summed = c.before_db + c.gain_db
+    assert np.max(np.abs((summed - truth)[inb])) > 0.5
+    assert flatness_db(c.f, summed, BAND) < flatness_db(c.f, truth, BAND) - 0.1
+    assert abs(flatness_db(c.f, c.predicted_db, BAND) - flatness_db(c.f, truth, BAND)) < 0.05
+    # On a response that changes gently the two agree, so nothing changes there.
+    fg = np.linspace(0.0, FS / 2, 4097)
+    hg = 10.0 ** (6.0 * np.exp(-0.5 * np.log2(np.maximum(fg, 1.0) / 1000.0) ** 2) / 20.0)  # 6 dB hump, octaves wide
+    gentle = design_correction(fg, hg, BAND)
+    assert np.max(np.abs((gentle.predicted_db - gentle.before_db - gentle.gain_db)[inb])) < 0.05
+    # The prediction is saved with the correction and can be made for another measurement of the chain.
+    back = Correction.load(c.save(tmp_path))
+    assert back.prediction_is_exact and np.allclose(back.predicted_db, c.predicted_db)
+    assert np.allclose(predict_response_db(back, f, h), c.predicted_db)
+    # A file saved before the prediction was stored falls back to the sum and says so.
+    arrays = c.arrays()
+    arrays.pop("corr_after_db")
+    np.savez_compressed(tmp_path / "correction_20000101_000000.npz", kind="correction", **arrays)
+    old = Correction.load(tmp_path / "correction_20000101_000000.npz")
+    assert not old.prediction_is_exact and np.allclose(old.predicted_db, summed)
+    assert "older file" in old.describe() and "older file" not in back.describe()
 
 
 def test_flatness_of_a_flat_response_is_zero():
