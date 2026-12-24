@@ -88,6 +88,10 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.act_batch.triggered.connect(lambda: self.music.open_batch())
         self.act_view = tools.addAction("&View corrections...")
         self.act_view.triggered.connect(lambda: self.music.open_viewer())
+        self.act_level = tools.addAction("L&evel check...")
+        self.act_level.setShortcut("Ctrl+K")
+        self.act_level.setStatusTip("Play a steady noise and watch the microphone's level, to set the volume before a measurement")
+        self.act_level.triggered.connect(self.open_level)
         tools.addSeparator()
         self.act_live = tools.addAction("&Live correction...")
         self.act_live.setShortcut("Ctrl+L")
@@ -96,6 +100,19 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.live_window = None
         self.busy_widgets += [self.btn_run, self.btn_sim, self.btn_load, self.cb_mode]
         self._refresh_devices()
+
+    def open_level(self):
+        """The level check: a steady noise and a live meter, on the devices chosen here."""
+        if self.worker is not None and self.worker.isRunning():
+            self._status("A measurement is running: wait for it to finish", WARN)
+            return
+        from .level_ui import LevelCheckWindow
+
+        if self.level_window is None:
+            self.level_window = LevelCheckWindow(self)
+        self.level_window.show()
+        self.level_window.raise_()
+        self.level_window.activateWindow()
 
     def open_live(self):
         """The switch for the correction installed in Equalizer APO. It is a window of its own, not owned
@@ -162,6 +179,14 @@ class ScopeWindow(QtWidgets.QMainWindow):
             "Files are looked for in the Microphone folder; Browse... takes one from anywhere.")
         f.addRow("Mic cal", self.cb_cal)
         f.addRow("", self.chk_excl)
+        self.btn_level = QtWidgets.QPushButton("Level check...")
+        self.btn_level.setToolTip(
+            "Plays a steady noise on Output and shows the microphone's level live, until stopped: for setting\n"
+            "the volume of the amplifier or speaker before a measurement. It says what a sweep at the same\n"
+            "level would achieve.")
+        self.btn_level.clicked.connect(self.open_level)
+        f.addRow("", self.btn_level)
+        self.level_window = None
         lay.addWidget(dev)
         self.cal_settings = CAPTURE_DIR.parent / "correct_songs_settings.json"
         self._cal_busy = False

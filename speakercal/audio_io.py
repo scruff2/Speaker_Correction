@@ -185,6 +185,97 @@ def _open_stream(cls, device: DeviceInfo, fs: int, channels: int, callback, pref
     return stream, mode
 
 
+class LiveLoop:
+    """Play one buffer over and over on one output channel while recording, until stopped.
+
+    For the level check. The recording starts at once; the sound starts only
+    when `sound_on()` is called, and then comes up over `ramp_s`, so the room
+    can be listened to first and a volume control is never met by a jump.
+    What has been recorded since the last call is collected with `read()`.
+    """
+
+    def __init__(self, out_dev: DeviceInfo, in_dev: DeviceInfo, loop: np.ndarray, fs_out: int, fs_in: int,
+                 out_channel: int = 0, prefer_exclusive: bool = True, ramp_s: float = 1.0):
+        self.out_dev, self.in_dev = out_dev, in_dev
+        self.fs_out, self.fs_in = int(fs_out), int(fs_in)
+        loop = np.asarray(loop, dtype=np.float32).reshape(-1)
+        n_ch = max(2, out_channel + 1) if out_dev.max_out >= 2 else 1
+        self._loop = np.zeros((len(loop), n_ch), dtype=np.float32)
+        self._loop[:, min(out_channel, n_ch - 1)] = loop
+        self._pos, self._gain, self._target = 0, 0.0, 0.0
+        self._step = 1.0 / max(1, int(ramp_s * fs_out))
+        self._step_down = 1.0 / max(1, int(0.2 * fs_out))  # off is quicker than on
+        self._blocks: list[np.ndarray] = []
+        self._lock = threading.Lock()
+        self.overflows = self.underflows = 0
+        self._in, self.in_mode = _open_stream(sd.InputStream, in_dev, self.fs_in, 1, self._on_input, prefer_exclusive)
+        try:
+            self._out, self.out_mode = _open_stream(sd.OutputStream, out_dev, self.fs_out, n_ch, self._on_output,
+                                                    prefer_exclusive)
+        except Exception:
+            self._in.close()
+            raise
+        self._running = False
+
+    def _on_input(self, indata, frames, t, status):
+        if status and status.input_overflow:
+            self.overflows += 1
+        with self._lock:
+            self._blocks.append(indata[:, 0].copy())
+
+    def _on_output(self, outdata, frames, t, status):
+        if status and status.output_underflow:
+            self.underflows += 1
+        n = len(self._loop)
+        idx = (self._pos + np.arange(frames)) % n
+        self._pos = int((self._pos + frames) % n)
+        # The gain moves toward its target a little each sample: up when the sound is switched on, down when off.
+        step = self._step if self._target >= self._gain else self._step_down
+        ramp = np.clip(self._gain + np.sign(self._target - self._gain) * step * np.arange(1, frames + 1), 0.0, 1.0)
+        if self._target >= self._gain:
+            ramp = np.minimum(ramp, self._target)
+        else:
+            ramp = np.maximum(ramp, self._target)
+        self._gain = float(ramp[-1])
+        outdata[:] = self._loop[idx] * ramp[:, None].astype(np.float32)
+
+    def start(self) -> None:
+        self._in.start()
+        self._out.start()  # silent until sound_on()
+        self._running = True
+
+    def sound_on(self) -> None:
+        self._target = 1.0
+
+    def sound_off(self) -> None:
+        self._target = 0.0
+
+    @property
+    def gain(self) -> float:
+        """Where the fade is: 0 silent, 1 full level."""
+        return self._gain
+
+    def read(self) -> np.ndarray:
+        with self._lock:
+            blocks, self._blocks = self._blocks, []
+        return np.concatenate(blocks) if blocks else np.zeros(0, dtype=np.float32)
+
+    def stop(self) -> None:
+        if not self._running:
+            return
+        self._running = False
+        self._target = 0.0
+        deadline = time.perf_counter() + 0.4  # let the sound fade rather than cut
+        while self._gain > 0.0 and time.perf_counter() < deadline:
+            time.sleep(0.02)
+        for s in (self._out, self._in):
+            try:
+                s.stop()
+                s.close()
+            except Exception:
+                pass
+
+
 def play_record(
     out_dev: DeviceInfo,
     in_dev: DeviceInfo,

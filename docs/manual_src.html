@@ -287,6 +287,7 @@
       <tr><td>Channel</td><td>Which output channel carries the stimulus. The other channel is sent silence, so only one speaker plays.</td></tr>
       <tr><td>Input</td><td>Recording device. Defaults to the UMIK-1 measurement microphone if it is connected, else to the fifine microphone. It is recorded at its own default sample rate.</td></tr>
       <tr><td>Mic cal</td><td>The calibration file of the microphone on Input. Its curve is taken out of every sweep and music run. Chosen automatically for a UMIK; None for any other microphone. See <a href="#mic-cal">Microphone calibration</a>.</td></tr>
+      <tr><td>Level check...</td><td>Opens a window that plays a steady noise and shows the microphone's level live, for setting the volume before a measurement. See <a href="#level-check">Setting the volume</a>.</td></tr>
       <tr><td>WASAPI exclusive</td><td>Opens both devices directly, bypassing the Windows mixer, its resampler and enhancement software. If a device refuses exclusive mode the run stops with a message and nothing is played; the software does not switch to shared mode by itself. Untick the box to use shared mode, which sends the signal through the Windows mixer and its sample-rate converter. Shared mode is shown in amber under Streams.</td></tr>
     </table></div>
     <h3>Stimulus</h3>
@@ -356,6 +357,32 @@
   <tr><td>Mode out / in</td><td>exclusive / exclusive</td><td>Shared appears only if WASAPI exclusive was unticked. In shared mode the signal passes through the Windows mixer.</td></tr>
   <tr><td>Residual rms</td><td>Green, under 5 &micro;s</td><td>The recording device's clock is jittering. See section 13.</td></tr>
 </table></div>
+
+<h3 id="level-check">Setting the volume: the Level check window</h3>
+<p>A measurement plays for a fixed few seconds, which is no time in which to set a volume control. <b>Level check...</b> in the Devices group, or <b>Tools &gt; Level check...</b> (Ctrl+K), plays a steady noise for as long as wanted and shows the microphone's level live.</p>
+<figure style="max-width:620px"><img src="images/level_check.png" alt="The Level check window while running"><figcaption>The Level check window while running. Amber bar: the microphone's level in the band. Dashed line: the room alone. Solid line: the peak. The shaded stretch at the right is where the microphone's peaks should not go.</figcaption></figure>
+<ol>
+  <li><b>Set the front panel first.</b> Output, Channel, Input and WASAPI exclusive are taken from it, so the level shown is the level a measurement will meet.</li>
+  <li><b>Start with the volume low</b> on the amplifier or the speaker.</li>
+  <li><b>Press START.</b> For one second nothing plays and the room is listened to. Then the noise comes up over a second.</li>
+  <li><b>Raise the volume</b> until the line under the readouts reads Good, then press STOP.</li>
+  <li><b>Leave the microphone where it is</b> and make the measurement.</li>
+</ol>
+<div class="scroll"><table>
+  <tr><th>Part of the window</th><th>Meaning</th></tr>
+  <tr><td>Level</td><td>Peak level of the noise, &minus;60 to &minus;20 dBFS. It cannot be set above the limit for a sweep, so the check is never louder than the sweep it stands in for. Set it to the level the sweep will be played at.</td></tr>
+  <tr><td>The noise</td><td>Confined to 200 Hz to 8 kHz, the band a correction acts in, with equal power in every octave.</td></tr>
+  <tr><td>Level, Room alone, Over the room</td><td>The microphone's level in that band now, the level of the room before the noise started, and the difference.</td></tr>
+  <tr><td>Peak, whole band</td><td>The largest sample the microphone delivered in the last second and a half. It should stay below &minus;6 dBFS.</td></tr>
+  <tr><td>A sweep at this level</td><td>What a sweep played at the same Level should read as Direct sound over noise. <span class="ok">Green</span> from 40 dB and <span class="amber">amber</span> from 25 dB, as for the sweep's own readout.</td></tr>
+  <tr><td>The line below</td><td>What to do: how many decibels to turn up by, that the level is good, or that the microphone is near its limit.</td></tr>
+</table></div>
+<ul>
+  <li><b>Where the prediction comes from.</b> On six real sweeps, of a laptop speaker and of the LRS+, the sweep's Direct sound over noise came out 5 to 8 dB above the sweep's own level over the room noise in this band. A sweep is a sine and sits higher than noise with the same peaks; that difference is allowed for. Take the figure as good to about 5 dB.</li>
+  <li><b>The volume to set may not be the one in Windows.</b> A run in exclusive mode goes around the Windows mixer. For the JBL PartyBox over Bluetooth it went around the Windows volume slider too: at 25% and at 60% the recording was the same to 0.3 dB, and only the control on the speaker changed it. The level check uses the same path as the measurement, so whatever control moves its meter is the one that counts.</li>
+  <li><b>It is a window that takes over the program.</b> While it is open no measurement can be started, since it holds the devices.</li>
+  <li><b>How far it has been tested.</b> The noise, the meter and its prediction are tested on the simulated chain (prediction within 8 dB of the sweep's figure). Its playback and recording were run for 8 seconds on the JBL PartyBox over Bluetooth with the UMIK-1 on 2026-12-23, in exclusive mode, with no over- or underruns: room &minus;85 dBFS, noise &minus;61 dBFS, 24 dB over the room, "Usable: a sweep should read about 39 dB over noise". Over Bluetooth the noise arrived about half a second after it was switched on, the link waking up. The window itself, driven by hand on real devices, had not been tried as of that day, and no sweep has yet been made at a level it called good to check the prediction.</li>
+</ul>
 
 <h2 id="plots">7. Reading the plots</h2>
 <h3>Main traces</h3>
