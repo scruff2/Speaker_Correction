@@ -119,6 +119,32 @@ def test_an_active_line_wins_over_a_commented_one_and_other_text_survives(tmp_pa
     assert lines == [b"Include: my_room\\my_room.txt\n", b"   # Include: my_room\\my_room.txt\r\n", b"# caf\xe9\n"]
 
 
+def test_a_file_held_open_for_a_moment_is_tried_again(tmp_path, monkeypatch):
+    """Equalizer APO holds its files open while it reads them; a click in that moment must still switch."""
+    from pathlib import Path
+
+    from speakercal import apo_live
+
+    cfg, _, _ = installed(tmp_path)
+    real, refused = Path.write_bytes, []
+
+    def busy(self, data):
+        if len(refused) < 5:
+            refused.append(self.name)
+            raise PermissionError(13, "Permission denied")
+        return real(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", busy)
+    assert set_state(cfg, BYPASS).state == BYPASS and len(refused) == 5
+    # Held for good, it gives up in the end and says why, with the file as it was.
+    before = (cfg / "config.txt").read_bytes()
+    refused.clear()
+    monkeypatch.setattr(Path, "write_bytes", lambda self, data: (_ for _ in ()).throw(PermissionError(13, "Permission denied")))
+    with pytest.raises(PermissionError):
+        apo_live.write_patiently(cfg / "config.txt", b"x", patience_s=0.1)
+    assert (cfg / "config.txt").read_bytes() == before
+
+
 def test_loudness_change_of_a_file_without_curves_is_zero():
     assert average_loudness_change_db("Preamp: -6 dB\nConvolution: x.wav\n") == 0.0
 

@@ -22,6 +22,7 @@ It does not install Equalizer APO or the correction; see `apo.py`.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -83,6 +84,24 @@ class LiveState:
 def _read_lines(path: Path) -> list[str]:
     """Lines with their line ends kept, so that the file can be written back unchanged around one line."""
     return path.read_bytes().decode("utf-8", errors="surrogateescape").splitlines(keepends=True)
+
+
+def write_patiently(path: Path, data: bytes, patience_s: float = 2.0) -> None:
+    """Write a file that Equalizer APO may be holding open just now.
+
+    It opens its files to read them each time they change or a stream starts,
+    and a write that falls in that moment is refused (seen 2026-12-23). The
+    moment is short, so the write is tried again until `patience_s` is up.
+    """
+    end = time.monotonic() + patience_s
+    while True:
+        try:
+            path.write_bytes(data)
+            return
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(0.02)
 
 
 def _first_line(path: Path) -> str:
@@ -230,7 +249,7 @@ def set_state(config_dir: Path, state: str, stem: str | None = None) -> LiveStat
         raise ValueError(st.problem)
     if state == BYPASS:
         # Written every time, so that it always matches the correction now in the folder.
-        st.bypass_file.write_text(bypass_text(st), encoding="ascii", errors="replace", newline="\r\n")
+        write_patiently(st.bypass_file, bypass_text(st).replace("\n", "\r\n").encode("ascii", errors="replace"))
     target = f"{st.stem}\\{st.stem}_bypass.txt" if state == BYPASS else f"{st.stem}\\{st.stem}.txt"
     lines = _read_lines(st.config)
     old = lines[st.line_no]
@@ -239,5 +258,5 @@ def set_state(config_dir: Path, state: str, stem: str | None = None) -> LiveStat
     indent = _INCLUDE.match(body).group(1)
     lines[st.line_no] = f"{indent}{'# ' if state == OFF else ''}Include: {target}{ending}"
     if lines[st.line_no] != old:
-        st.config.write_bytes("".join(lines).encode("utf-8", errors="surrogateescape"))
+        write_patiently(st.config, "".join(lines).encode("utf-8", errors="surrogateescape"))
     return read_state(config_dir, st.stem)
