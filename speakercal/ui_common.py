@@ -90,6 +90,22 @@ def set_log_freq_ticks(plot) -> None:
     plot.getAxis("bottom").setTicks([major, minor])
 
 
+def mic_readout(info: dict) -> tuple[str, str | None]:
+    """Text and colour for a run's Mic calibration readout.
+
+    Amber when the measurement microphone was used without its file: the run
+    is then no better than one made with an uncalibrated microphone.
+    """
+    from .mic_cal import mic_title
+
+    title = mic_title(info)
+    if title:
+        return title, GOOD
+    if "umik" in str(info.get("in_device", "")).lower():
+        return "none: file not applied", WARN
+    return "none", DIM
+
+
 def fmt_time(seconds: float) -> str:
     a = abs(seconds)
     if a >= 1.0:

@@ -22,7 +22,8 @@ from .music import (
     load_music_capture, save_music_capture, steady_lag_points,
 )
 from .signals import lin_to_db
-from .ui_common import BAD, CAPTURE_DIR, CH1, CH2, DIM, GOOD, RES, WARN, fmt_time, set_log_freq_ticks
+from .mic_cal import INFO_KEY, mic_title
+from .ui_common import BAD, CAPTURE_DIR, CH1, CH2, DIM, GOOD, RES, WARN, fmt_time, mic_readout, set_log_freq_ticks
 
 
 def fmt_len(seconds: float, short: bool = False) -> str:
@@ -332,6 +333,7 @@ class MusicPanel:
             ("fs", "fs play / rec"),
             ("mode", "Mode out / in"),
             ("flags", "Over / underruns"),
+            ("mic", "Mic calibration"),
             ("src", "Source"),
         ])
         group("Cursors", [
@@ -390,6 +392,7 @@ class MusicPanel:
         chan, excl, band = win.cb_chan.currentIndex(), win.chk_excl.isChecked(), self._band()
         passes = self.sp_passes.value()
         corr = self._correction_to_apply()
+        mic = win.mic_cal()
 
         def job():
             from .audio_io import play_record
@@ -416,6 +419,8 @@ class MusicPanel:
                     "in_mode": "shared" if "shared" in modes_in else cap.in_mode,
                     "stream_flags": flags, "passes": passes, "correction": corr.name if corr else "none",
                     "channel": ("Left", "Right")[chan] if chan in (0, 1) else f"Channel {chan}"}
+            if mic is not None:
+                info[INFO_KEY] = mic.to_info()  # kept in the capture, so loading it gives the same result
             recs = [c.rec for c in caps]
             original = music if corr else None
             rep = analyze_passes(sched, recs, fs_rec, info, band, corr, trim_db, original)
@@ -481,7 +486,7 @@ class MusicPanel:
         source = Path(rep.info.get("saved_to") or rep.info.get("loaded_from") or "").name
         try:
             c = design_correction(rep.f, rep.h, self._band(), max_boost_db=self.sp_boost.value(), source=source,
-                                  label=rep.info.get("channel", ""))
+                                  label=rep.info.get("channel", ""), mic=mic_title(rep.info))
             path = c.save(CORRECTION_DIR)
         except (ValueError, OSError) as err:
             self.win._status(f"Correction: {err}", BAD)
@@ -680,6 +685,7 @@ class MusicPanel:
             self._set("flags", "-")
         src = info.get("source", "-")
         self._set("src", f"{src} (file)" if "loaded_from" in info else src)
+        self._set("mic", *mic_readout(info))
 
         # Per-band levels, and the band used for the headline figures.
         self.c_band_sig.setData(rep.band_f, rep.band_sig_db)

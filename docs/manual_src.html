@@ -285,7 +285,8 @@
       <tr><th>Control</th><th>Meaning</th></tr>
       <tr><td>Output</td><td>Playback device. Defaults to the Realtek speakers if present.</td></tr>
       <tr><td>Channel</td><td>Which output channel carries the stimulus. The other channel is sent silence, so only one speaker plays.</td></tr>
-      <tr><td>Input</td><td>Recording device. Defaults to the fifine microphone if present. It is recorded at its own default sample rate.</td></tr>
+      <tr><td>Input</td><td>Recording device. Defaults to the UMIK-1 measurement microphone if it is connected, else to the fifine microphone. It is recorded at its own default sample rate.</td></tr>
+      <tr><td>Mic cal</td><td>The calibration file of the microphone on Input. Its curve is taken out of every sweep and music run. Chosen automatically for a UMIK; None for any other microphone. See <a href="#mic-cal">Microphone calibration</a>.</td></tr>
       <tr><td>WASAPI exclusive</td><td>Opens both devices directly, bypassing the Windows mixer, its resampler and enhancement software. If a device refuses exclusive mode the run stops with a message and nothing is played; the software does not switch to shared mode by itself. Untick the box to use shared mode, which sends the signal through the Windows mixer and its sample-rate converter. Shared mode is shown in amber under Streams.</td></tr>
     </table></div>
     <h3>Stimulus</h3>
@@ -422,7 +423,7 @@
     <tr><td>Drift (rec vs play)</td><td>(b &minus; 1) &times; 10<sup>6</sup>, where b is recording seconds per playback second. Positive means the recording clock runs fast relative to the playback clock.</td><td></td></tr>
     <tr><td>Start offset</td><td>Recording time at which playback time zero occurs. It includes the 0.5 s pre-roll, both device latencies and the acoustic delay.</td><td></td></tr>
     <tr><td>Residual rms / pk</td><td>Scatter of the markers about the fitted clock.</td><td><span class="ok">green</span> under 5 &micro;s, <span class="amber">amber</span> under 20 &micro;s, <span class="bad">red</span> above</td></tr>
-    <tr><td>Discontinuities</td><td>Number of marker intervals whose length is off by more than the threshold.</td><td><span class="ok">green</span> if 0, else <span class="bad">red</span></td></tr>
+    <tr><td>Discontinuities</td><td>Number of marker intervals whose length is off by more than the threshold, with the size of each in samples: &minus;1.0 is one sample lost by the recording, +1.0 one repeated. The threshold is 0.6 of a sample (12.5 &micro;s at 48 kHz), or six times the scatter of the intervals if that is more, so a single lost sample is flagged on a steady clock.</td><td><span class="ok">green</span> if 0, else <span class="bad">red</span></td></tr>
     <tr><td>Markers found</td><td>Markers whose matched-filter peak is at least 14 dB above the median envelope.</td><td><span class="ok">green</span> if all found</td></tr>
     <tr><td>Marker SNR min / med</td><td>Matched-filter peak over the median envelope, in dB.</td><td></td></tr>
     <tr><td>Audio intact</td><td>The verdict of the stream integrity test: whether the audio that was sent arrived intact. It uses the medians of the next two readouts, so one marker or one tone segment disturbed by a noise in the room does not fail a run.</td><td><span class="ok">PASS</span> or <span class="bad">FAIL</span></td></tr>
@@ -508,7 +509,7 @@
 <div class="scroll"><table>
   <tr><th>Option of <code>sync</code></th><th>Default</th><th>Meaning</th></tr>
   <tr><td><code>--sim</code></td><td>off</td><td>Use the simulated chain instead of hardware</td></tr>
-  <tr><td><code>--out</code>, <code>--in</code></td><td>realtek, fifine</td><td>Any part of the device name, not case sensitive</td></tr>
+  <tr><td><code>--out</code>, <code>--in</code></td><td>realtek, auto</td><td>Any part of the device name, not case sensitive. For <code>--in</code>, auto takes the UMIK-1 if it is connected, else the fifine.</td></tr>
   <tr><td><code>--channel</code></td><td>0</td><td>Output channel to drive, 0 for left</td></tr>
   <tr><td><code>--shared</code></td><td>off</td><td>Use shared mode (through the Windows mixer) instead of exclusive mode. Without it, a refused exclusive mode stops the run.</td></tr>
   <tr><td><code>--fs</code>, <code>--fs-rec</code></td><td>48000, device default</td><td>Playback and recording sample rates</td></tr>
@@ -560,8 +561,10 @@
   <tr><td><code>--dur</code></td><td>8</td><td>Length of the sweep, s</td></tr>
   <tr><td><code>--level</code></td><td>&minus;30</td><td>Sweep level in dBFS. A value above &minus;20 is refused and nothing is played.</td></tr>
   <tr><td><code>--relief</code></td><td>6</td><td>How much quieter the sweep is above 3 kHz, dB</td></tr>
+  <tr><td><code>--pilot</code>, <code>--pilot-level</code></td><td>12000, &minus;40</td><td>The <a href="#pilot">timing pilot</a>: its frequency in Hz (0 for none) and its level in dBFS. A level above &minus;30 is refused.</td></tr>
   <tr><td><code>--gate</code></td><td>5</td><td>Gate for the speaker-alone response, ms</td></tr>
   <tr><td><code>--out</code>, <code>--in</code>, <code>--channel</code>, <code>--shared</code>, <code>--sim</code></td><td></td><td>As for the other commands</td></tr>
+  <tr><td><code>--cal</code></td><td>auto</td><td>Microphone calibration: <code>auto</code> (a UMIK's 0-degree file from the <code>Microphone</code> folder, none for another microphone), <code>none</code>, <code>0</code>, <code>90</code>, or the path of a file. The <code>music</code> command takes the same option. See <a href="#mic-cal">Microphone calibration</a>.</td></tr>
 </table></div>
 <h3>Stereo song with a correction for each speaker</h3>
 <p>Each speaker needs the correction that was measured for it. This writes a corrected copy of a stereo song with the left channel through one correction and the right channel through another:</p>
@@ -661,6 +664,39 @@
 <p>For scale: a timing error of 5 &micro;s is 0.5&deg; of phase at 300 Hz, which is ample for a distortion model that works below a few hundred hertz. The 25 to 35 &micro;s seen in the fifine microphone's first session is 3&deg; to 4&deg; at 300 Hz and about 10&deg; at 1 kHz.</p>
 <p>Repeat the check at the start of each session and after reconnecting a microphone. The same device has measured both 30 &micro;s and 0.1 &micro;s on the same day.</p>
 <div class="note">If a device is amber or red, try a shorter marker spacing and the piecewise display. If the piecewise tone phase becomes flat, the clock wander is slow enough to be followed and the device is usable with dense markers.</div>
+
+<h3 id="mic-cal">Microphone calibration</h3>
+<p>A measurement microphone comes with a calibration file: its own response, measured for that one unit, as level in dB against frequency. A measured speaker response is the speaker's multiplied by the microphone's. The software takes the microphone's part out, so that what is shown, and what a correction is designed from, is the sound.</p>
+<figure style="max-width:440px"><img src="images/mic_cal.png" alt="The Devices group with the UMIK-1 on Input and its calibration file under Mic cal"><figcaption>The Devices group with the UMIK-1 on Input. Its 0-degree calibration file was chosen automatically.</figcaption></figure>
+<div class="scroll"><table>
+  <tr><th>Step</th><th>What to do</th></tr>
+  <tr><td>Put the files in place</td><td>Copy the calibration files into the <code>Microphone</code> folder of the project; a sub-folder per microphone is fine. They are found when the front panel starts.</td></tr>
+  <tr><td>Choose the file</td><td><b>Mic cal</b> in the Devices group. With a UMIK on Input its 0-degree file is chosen for you. With any other microphone it is None, since a calibration belongs to one microphone and would put an error into another's measurements. <b>Browse...</b> takes a file from anywhere. A choice made by hand is remembered for that input device.</td></tr>
+  <tr><td>Match the file to how the microphone stands</td><td>A UMIK-1 comes with two files. The plain one (0 deg) is for the microphone pointed at the speaker. The <code>_90deg</code> one is for the microphone pointed at the ceiling, with the sound arriving from the side. For one speaker at a time, as here, point the microphone at the speaker and use 0 deg.</td></tr>
+  <tr><td>Check the readout</td><td><b>Mic calibration</b>, under Streams in Sweep and Music run modes, names the file a run was analysed with, in green. It is amber, "none: file not applied", when the input was a UMIK and no file was used.</td></tr>
+</table></div>
+<p>For the UMIK-1 this was written with (serial 722-6051), the two files hold:</p>
+<div class="scroll"><table>
+  <tr><th>Frequency</th><th>0 deg file</th><th>90 deg file</th></tr>
+  <tr><td>20 Hz</td><td>+0.9 dB</td><td>+0.9 dB</td></tr>
+  <tr><td>200 Hz to 2 kHz</td><td>within &plusmn;0.5 dB</td><td>within &plusmn;0.5 dB</td></tr>
+  <tr><td>5 kHz</td><td>+1.4 dB</td><td>+0.2 dB</td></tr>
+  <tr><td>8 kHz</td><td>+2.1 dB</td><td>&minus;0.2 dB</td></tr>
+  <tr><td>10 kHz</td><td>+2.4 dB</td><td>&minus;0.6 dB</td></tr>
+  <tr><td>15 kHz</td><td>+1.1 dB</td><td>&minus;3.5 dB</td></tr>
+  <tr><td>20 kHz</td><td>&minus;0.6 dB</td><td>&minus;6.7 dB</td></tr>
+</table></div>
+<p>So below about 2 kHz the file changes little and the two files agree. In the treble the wrong file is an error of 2 dB at 8 kHz and 6 dB at 20 kHz.</p>
+<ul>
+  <li><b>How it is applied.</b> Once, to the recording, before anything is analysed: a filter with the inverse of the file's curve. Every curve and figure that follows is then free of the microphone: the response with the room and of the speaker alone, Flatness, the harmonic distortion (a harmonic is at another frequency than its fundamental, so the microphone's curve shifts it too), the residual and the band levels of a music run, and any correction designed from the run. The filter matches the file to 0.001 dB rms between 20 Hz and 20 kHz.</li>
+  <li><b>Phase.</b> The file gives level only. The phase that goes with it is taken to be minimum phase, which a microphone capsule's very nearly is, so the filter adds no delay and no ringing ahead of a sound. The timing of the recording is not disturbed.</li>
+  <li><b>The clock check does not use it.</b> That mode measures timing, which the file does not change.</li>
+  <li><b>It is stored with the run.</b> A capture keeps the raw recording and the calibration curve it was analysed with, so loading it later gives the same result, with or without the file. CH2 peak and Clipping are of the raw recording.</li>
+  <li><b>A correction says what it rests on.</b> The details of a correction (rest the pointer on it in the correction viewer or in Correct songs) include its microphone calibration, or "none (its response is part of the correction)".</li>
+  <li><b>Corrections made without it are provisional.</b> Those made with the fifine microphone, including the pair installed in Equalizer APO on 2026-12-20, hold that microphone's unknown response. Measure again with the calibrated microphone and design them again.</li>
+  <li><b>Levels are still relative.</b> The file's sensitivity figure (Sens Factor) is read and kept but not used. Levels are in dB relative to digital full scale, not sound pressure.</li>
+  <li><b>How far it has been used.</b> The filter is checked against the files, and the analysis is tested on the simulated chain with a simulated microphone of this kind (response recovered to 0.05 dB). The first real sweep with the UMIK-1 and its 0-degree file was made on 2026-12-23, of a laptop speaker at about 5 cm; there is no second calibrated microphone to check the result against. No music run has been made with it yet. Its first clock checks are described in section 17.</li>
+</ul>
 
 <h2 id="trouble">14. Troubleshooting</h2>
 <div class="scroll"><table>
@@ -801,6 +837,7 @@
     <tr><td>CH2 peak</td><td><span class="ok">Green</span> between &minus;20 and &minus;6 dBFS, <span class="amber">amber</span> outside that range.</td></tr>
     <tr><td>Applied in this run, Flatness in band, Flatness before, Level trim</td><td>The Correction group. See <a href="#music-correct">Applying a correction</a>. Flatness in band is shown for every run, corrected or not.</td></tr>
     <tr><td>Mode out / in, Over / underruns, Source</td><td>As in clock synchronization mode. With several passes, the over and underrun counts are totals, and the mode shows shared if any pass ran shared.</td></tr>
+    <tr><td>Mic calibration</td><td>The calibration file the run was analysed with, in green; "none" if there was none. Amber if the input was a UMIK and no file was applied. The same readout is in Sweep mode. See <a href="#mic-cal">Microphone calibration</a>.</td></tr>
     <tr><td>A, B, dt, 1/dt</td><td>The two cursors on the trace plot, at the bottom of the panel.</td></tr>
   </table></div>
 </div>
@@ -1062,7 +1099,7 @@
   <li><b>Flatness is not free.</b> Cutting the peaks of this speaker's response and trimming the level made the result about 5 dB quieter.</li>
   <li><b>The residual rose relative to the recording.</b> The correction boosts 200 to 500 Hz by up to 12 dB, which works a small speaker harder and shifts the balance towards frequencies where a room reverberates longer. Which of the two dominates has not been established.</li>
   <li><b>It holds for one setup.</b> A correction belongs to the speaker, the room, and the microphone position it was measured at. Measure again after anything moves.</li>
-  <li><b>The microphone's own response is in it.</b> With an uncalibrated microphone, the correction also "corrects" the microphone's errors. Calibration files are not applied yet.</li>
+  <li><b>The microphone's own response is in it.</b> With an uncalibrated microphone, the correction also "corrects" the microphone's errors. With a calibrated one and its file chosen under Mic cal, the microphone's response is taken out first; see <a href="#mic-cal">Microphone calibration</a>.</li>
   <li><b>Playing the corrected file.</b> Measurements here use WASAPI exclusive mode, which bypasses the Windows mixer and any sound enhancements. An ordinary player usually does not, so enhancements that are switched on will act on top of the correction.</li>
 </ul>
 
@@ -1084,6 +1121,7 @@
   <li><b>The level cannot be set above &minus;20 dBFS.</b> The default is &minus;30 dBFS. A higher value is refused, in the front panel and on the command line.</li>
   <li><b>Treble relief.</b> Above 3 kHz the sweep is 6 dB quieter by default. The analysis divides by the sweep that was actually played, so this costs no accuracy.</li>
   <li><b>Quieter markers.</b> The chirps around a sweep are at &minus;20 dBFS, not the &minus;12 dBFS of the other modes.</li>
+  <li><b>A quiet pilot.</b> The <a href="#pilot">timing pilot</a> is at &minus;40 dBFS, a hundredth of the power of a sweep at the limit, and cannot be set above &minus;30 dBFS. Where it would lift the sum of everything playing past &minus;20 dBFS, the whole stimulus is turned down by what that takes, under 1 dB.</li>
   <li><b>Start low.</b> Make the first sweep at the default level or lower, and raise the level only if Direct sound over noise reads amber or red.</li>
 </ul>
 <p>The software controls only the digital level. The volume setting of the amplifier is yours: keep it where it was for comfortable music, or lower.</p>
@@ -1093,8 +1131,8 @@
   <li><b>Run the clock check first</b> (Clock synchronization mode, SINGLE) if the microphone has been plugged in or moved since the last good run. A sweep cannot be repaired afterwards if the timing was unsteady; a clean check takes 12 seconds.</li>
   <li><b>Select the mode</b> and check Output, Channel and Input. Measure one speaker at a time.</li>
   <li><b>Leave Length at 8 s and Level at &minus;30 dBFS</b> for the first pass.</li>
-  <li><b>Keep the room quiet and press SINGLE.</b> The run takes about 15 seconds.</li>
-  <li><b>Check the Quality group.</b> Markers found 6 / 6, Explained green, Clipping none. If Direct sound over noise is not green, raise Level by 5 dB and repeat.</li>
+  <li><b>Keep the room quiet and still, and press SINGLE.</b> The run takes about 15 seconds. The faint whistle is the timing pilot.</li>
+  <li><b>Check the Quality group.</b> Markers found 6 / 6, Explained green, Clipping none. Timing steps says how many single samples were lost and put back; any number is acceptable as long as the line is not red. If Direct sound over noise is not green, raise Level by 5 dB and repeat.</li>
   <li><b>Set the Gate.</b> Look at the envelope plot, find the first reflection after the direct sound, and set Gate just short of it. The plots redraw at once.</li>
 </ol>
 
@@ -1108,6 +1146,7 @@
     <tr><td>Treble relief</td><td>How much quieter the sweep is above 3 kHz, 0 to 12 dB. It fades in between 1.5 and 3 kHz.</td></tr>
     <tr><td>Gate</td><td>How much of the impulse response after the direct sound counts as the speaker alone, 0.5 to 50 ms. Shaded in yellow on the two upper plots.</td></tr>
     <tr><td>Band</td><td>The range used for Explained and Flatness, and for a correction designed from the sweep.</td></tr>
+    <tr><td>Timing pilot</td><td>Ticked: a quiet steady tone, 12 kHz at &minus;40 dBFS, plays along with the markers and the sweep, so that single samples lost by the recording device can be found and undone. It is heard as a faint whistle. See <a href="#pilot">Lost samples and the timing pilot</a>. Ticked by default.</td></tr>
     <tr><td>SINGLE, Simulated chain, Load capture...</td><td>As in the other modes. Captures are saved as <code>captures\sweep_....npz</code>.</td></tr>
     <tr><td>Design from this sweep, Max boost</td><td>Designs a correction from the response with the room and puts it in hand for Music run mode, where it can be verified and applied. Max boost starts at 6 dB here.</td></tr>
     <tr><td>View corrections...</td><td>Opens the correction viewer.</td></tr>
@@ -1128,6 +1167,7 @@
 <div class="scroll"><table>
   <tr><th>Readout</th><th>Meaning</th></tr>
   <tr><td>Markers found, Clock drift</td><td>As in the other modes. The clock fitted to the markers puts the recording on the playback timebase before anything else is done.</td></tr>
+  <tr><td>Timing steps</td><td>Single samples the recording lost (&minus;1) or repeated (+1), found from the timing pilot and undone before the analysis, each with the frequency the sweep was at when it happened. <span class="ok">Green</span> "none"; <span class="amber">amber</span> when any were repaired, or when the pilot was not found in the recording; grey "not watched" for a run with no pilot. "(about)" marks a step whose moment is known only roughly. See <a href="#pilot">Lost samples and the timing pilot</a>.</td></tr>
   <tr><td>Explained</td><td>Share of the recording, inside the Band, that the measured linear response accounts for. <span class="ok">Green</span> from 95%. Far below that means lost audio, a great deal of noise, or an overdriven speaker.</td></tr>
   <tr><td>Direct sound over noise</td><td>The peak of the direct sound over the noise just ahead of it in the impulse response. <span class="ok">Green</span> from 40 dB, <span class="amber">amber</span> from 25 dB. If it is low, raise Level or lengthen the sweep.</td></tr>
   <tr><td>Flatness in band</td><td>Evenness of the response with the room, as in Music run mode, so the two can be compared.</td></tr>
@@ -1140,9 +1180,32 @@
 <ul>
   <li><b>Impulse response.</b> The spectrum of the recording is divided by the spectrum of the sweep, over the range the sweep covers. The result is the response of the chain to a single click.</li>
   <li><b>Two clocks.</b> A 100 ppm difference between the playback device and the microphone would slip a millisecond during a 10-second sweep. The markers before and after the sweep give the clock relationship, and the recording is re-timed first.</li>
-  <li><b>Continuity is checked from the sweep itself.</b> Each frequency is played at its own moment, so the arrival time of the direct sound in each half-octave band from 500 Hz up is the delay at that moment of the run. With the right clock rate and no lost samples it is the same in every band, apart from the speaker's own differences. If it slides by more than 100 &micro;s per second of sweep, or steps by more than 400 &micro;s, samples were dropped or the microphone's clock was not steady, and the run is refused with the two figures in the message. The recording is saved before it is analysed, so a refused run is still in <code>captures</code>. A refusal on a system that worked before usually means the microphone's timing has changed state: run the clock check before repeating the sweep.</li>
+  <li><b>Continuity is checked from the sweep itself.</b> Each frequency is played at its own moment, so the arrival time of the direct sound in each half-octave band from 500 Hz up is the delay at that moment of the run. With the right clock rate and no lost samples it is the same in every band, apart from the speaker's own differences. If it slides by more than 100 &micro;s per second of sweep, or steps by more than 400 &micro;s, samples were dropped or the microphone's clock was not steady, and the run is refused with the two figures in the message. The recording is saved before it is analysed, so a refused run is still in <code>captures</code>. A refusal on a system that worked before usually means the microphone's timing has changed state: run the clock check before repeating the sweep. Two cases are told apart. If the direct sound is less than 25 dB over the noise, the arrival times are noise themselves and the run is refused as too quiet, with the level, not as broken. And if the run had a <a href="#pilot">timing pilot</a> that stood still and whose rate agrees with the markers', the run is not refused on these figures at all: the pilot has watched the timing far more closely, and what the bands then show is the speaker's own delay differences. A small speaker's are large near its lower limit; a laptop speaker read &minus;95 &micro;s per second and 300 &micro;s with nothing wrong.</li>
   <li><b>Harmonics.</b> With a sweep that rises by the same factor every second, the n-th harmonic of the tone is the same sweep moved earlier by a fixed time, L &times; ln(n), where L is the time the sweep takes to rise by a factor of e. So each harmonic lands at its own place ahead of the direct sound in the impulse response (0.80 s and 1.27 s ahead for the second and third harmonic of the default sweep) and can be cut out and measured separately.</li>
   <li><b>Checked against known answers.</b> On the simulated chain the response with the room is recovered to within 0.5 dB, the gated response matches the speaker without its reflections to within 0.5 dB, and second-harmonic distortion matches the built-in non-linearity to within 1.5 dB. A correction designed from a sweep agrees with one designed from music to within 0.5 dB rms.</li>
+</ul>
+
+<h3 id="pilot">Lost samples and the timing pilot</h3>
+<p>A recording device can lose or repeat a single sample now and then. The UMIK-1 on the development laptop lost one about every 6 seconds (section 17). One sample is 21 &micro;s, far too little to hear, but it matters to a sweep: every frequency after the lost sample is measured one sample early against the frequencies before it.</p>
+<div class="scroll"><table>
+  <tr><th>One sample lost while the sweep was at</th><th>Response with the room, 1/12 octave</th><th>Correction designed from it</th></tr>
+  <tr><td>300 Hz</td><td>0.2 dB, at 300 Hz and below</td><td>0.1 dB</td></tr>
+  <tr><td>1 kHz</td><td>0.5 dB near 1 kHz</td><td>0.3 dB</td></tr>
+  <tr><td>6 kHz</td><td>1.1 dB near 6 kHz</td><td>0.7 dB</td></tr>
+  <tr><td>Any of these, with the pilot</td><td>0.02 dB</td><td>0.005 dB</td></tr>
+</table></div>
+<p>These figures are from a simulation that plays the stimulus through the measured response of the left LRS+ in its room, with the noise of a real recording. The error sits where the sweep was when the sample went, and grows with frequency.</p>
+<ul>
+  <li><b>Why the sweep cannot show it.</b> Between two marker chirps a lost sample shows as a spacing that is one sample short, and the clock check flags it. Inside a sweep there are no markers. The sweep's own phase is no help in a room: reverberation turns it by more than one sample does everywhere below about 8 kHz. This was tried on the LRS+ recordings and a one-sample step could not be told from the room.</li>
+  <li><b>Why a steady tone can.</b> In a room that is not changing, the phase of a steady tone at the microphone stands still. A lost sample moves everything after it one sample earlier, and the tone's phase jumps by 360&deg; &times; f / fs: 90&deg; for 12 kHz recorded at 48 kHz, within a few milliseconds. Nothing else in a room makes a jump of just that size that fast.</li>
+  <li><b>What is played.</b> With <b>Timing pilot</b> ticked, a 12 kHz tone at &minus;40 dBFS runs from before the first marker to after the last. 12 kHz is above the band a correction acts in and is still passed at nearly full level by speakers, microphones and Bluetooth codecs. It is audible as a faint whistle for the 13 seconds of the run.</li>
+  <li><b>What is done with it.</b> The tone is followed through the raw recording. Each jump of one sample's worth is taken as a lost or repeated sample, and the stretch of recording after it is given its own offset, which puts the sample back. The clock's rate is then fitted again with the steps taken out of the markers' times; left in, one step across a sweep reads as 2 ppm. Last, the tone is taken out of the recording, and the sweep is analysed as before.</li>
+  <li><b>A check on the repair.</b> The pilot's own phase gives the clock's rate, independently of the markers. If a step were undone the wrong way the two rates would differ by 2 ppm or more; the readout then turns red and says by how much. The same comparison settles the one ambiguity the pilot has: at 12 kHz and 48 kHz, three samples lost turn its phase by the same angle as one repeated.</li>
+  <li><b>Where it cannot see.</b> While the sweep itself is within 1.5 kHz of the pilot, and for 0.15 s after, the sweep hides the pilot. A step in that stretch (about 0.45 s of an 8-second sweep) is still counted, from the pilot's phase before and after, but its moment is known only to within the stretch. It is marked "(about)", and the response between 10.5 and 13.5 kHz can then be off by up to 2 dB. The band below 9 kHz is not affected.</li>
+  <li><b>What it does not do.</b> It does not follow slow wander of a clock, only steps. Two samples lost in the same instant are half a cycle of the pilot and cannot be told from two repeated; such a jump is left alone and counted in the readout. Samples lost a millisecond or more apart are told apart, because the phase is seen to turn through one sample on its way to two. If the pilot is not found in the recording, 15 dB over the noise at its frequency, the sweep is analysed without it and the readout says so.</li>
+  <li><b>How far it has been tested.</b> On the simulated chain, and on the simulation through the LRS+ room response described above: one, two and three lost samples, a repeated one, and steps between the markers and in the gaps, all brought back to within 0.05 dB of the clean result; three lost at once, to within 0.1 dB. With nothing lost, the pilot leaves the measurement unchanged to 0.05 dB up to 19 kHz.</li>
+  <li><b>First real use.</b> 2026-12-23, a laptop speaker to the UMIK-1 at about 5 cm, sweep at &minus;20 dBFS. The pilot arrived 42 dB over the noise at its frequency and found one sample lost while the sweep was at 238 Hz. With it put back, the clock rate fitted to the markers was &minus;35.41 ppm and the pilot's own &minus;35.44 ppm; analysed without the repair the markers gave &minus;37.25 ppm. The markers then fitted to 0.05 &micro;s and the pilot's timing scattered by 0.5 &micro;s. A second sweep 27 minutes later lost three: two about a millisecond apart before the sweep began, and one at 177 Hz. Markers and pilot then agreed at &minus;36.97 and &minus;36.96 ppm, with a scatter of 0.4 &micro;s. The pair was at first counted as one, which left the two rates 0.5 ppm apart and a 20 &micro;s jump in the pilot's timing; the size of an event is now taken from the net turn of the phase across it. The two sweeps' responses differ by 0.7 dB rms between 400 Hz and 9 kHz. At 5 cm from a small speaker a few millimetres of microphone position can do that, and the microphone was not fixed, so this says nothing either way about the repair.</li>
+  <li><b>If something moves.</b> All of this rests on the pilot's phase standing still. 7 mm of travel by the microphone turns a 12 kHz pilot by a quarter cycle, the same as one sample. On one run the microphone was carried about 30 cm toward the speaker during the sweep: the pilot showed 18 jumps of one sample's size, 126 of other sizes, and a scatter of 79 &micro;s. A pilot like that is not used: more than two jumps that are not a whole sample, or a scatter above a tenth of a cycle (8 &micro;s at 12 kHz), and nothing is repaired. The readout turns red and asks whether the microphone was moving.</li>
 </ul>
 
 <h3 id="sweep-vs-music">Sweep or music: which to design a correction from</h3>
@@ -1184,8 +1247,9 @@
   <li><b>The stream integrity test covers playback, in clock synchronization mode.</b> A music run has no such verdict; there, lost audio shows as an Explained figure far below 90%. Lost audio on the recording side has not been seen and is not tested for separately.</li>
   <li><b>Slow timing wander is followed in music runs only.</b> In clock synchronization mode it appears as a smooth curve in the marker timing residual; the piecewise display follows it there, but the linear fit and the Residual readout do not.</li>
   <li><b>Playback in exclusive mode is fed by polling with a 200 ms buffer.</b> The event-driven method lost audio on the Outlaw RR2160 Mk II's USB input without reporting an error.</li>
-  <li><b>Microphone calibration files are not applied yet.</b> Levels are relative to digital full scale, not sound pressure.</li>
+  <li><b>Levels are relative to digital full scale, not sound pressure.</b> A microphone's calibration file is applied to the shape of the response (see <a href="#mic-cal">Microphone calibration</a>); its sensitivity figure is not used.</li>
   <li><b>One input channel is analysed.</b> A stereo microphone is recorded in full, and the first channel is used.</li>
+  <li><b>The UMIK-1's recording loses one sample every few seconds on this laptop.</b> First checks, 2026-12-23, laptop speakers to the UMIK-1, four runs of 12 seconds: one to three samples lost in each, about 6 seconds apart on average and not evenly spaced. Each loss is of exactly one sample (&minus;0.99 to &minus;1.00). The test tone shows it as a step completed within 20 ms. With the losses accounted for the clock is very steady: &minus;33.0 to &minus;34.5 ppm, residual 0.04 to 0.27 &micro;s. The same playback recorded by the laptop's own microphone lost nothing (0.03 ppm, 0.07 &micro;s), so the losses come with the UMIK-1's recording path; exclusive and shared mode show them alike. Whether the microphone or the Windows driver makes them is not known, and another USB port or computer has not been tried. Until that day the clock check's threshold was 30 &micro;s, above one sample, and these runs read as clean with a 5 to 8 &micro;s sawtooth residual; the threshold is now 0.6 of a sample. A music run finds and corrects steps of half a sample or more. A sweep finds and undoes them with the <a href="#pilot">timing pilot</a>; its first real use, the same day, found and repaired one.</li>
   <li><b>The fifine microphone's clock has two states, and what switches it is not confirmed.</b> In the good state it follows the laptop's USB timing: 0 ppm against the laptop's speakers and well under 1 &micro;s of scatter. In the bad state it runs free: tens of ppm off, a rate that changes from run to run, and about 50 &micro;s of scatter. The audio is intact in both states, so the stream verdict passes; the timing residual is what shows it. On 2026-12-20 it was in the bad state after being plugged in, reconnecting it did not help, and it went to the good state at the moment another stream opened the microphone's own headphone output, staying good after that stream was closed. That was seen once and has not been repeated. Run the clock check after plugging the microphone in.</li>
   <li><b>In clock synchronization mode, dropout handling has been tested in simulation only.</b> Real dropped samples have so far been seen, and corrected, only in music runs.</li>
   <li><b>The device lists are read once at startup.</b></li>

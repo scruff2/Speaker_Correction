@@ -20,11 +20,12 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from .correct import design_correction
+from .mic_cal import INFO_KEY, mic_title
 from .sweep import (
-    DEFAULT_SWEEP_DBFS, MAX_SWEEP_DBFS, ROOM_MS, SweepReport, SweepSpec, analyze_sweep, build_sweep_schedule,
-    load_sweep_capture, regate, save_sweep_capture,
+    DEFAULT_PILOT_DBFS, DEFAULT_PILOT_HZ, DEFAULT_SWEEP_DBFS, MAX_SWEEP_DBFS, ROOM_MS, SweepReport, SweepSpec, analyze_sweep,
+    build_sweep_schedule, load_sweep_capture, regate, save_sweep_capture,
 )
-from .ui_common import BAD, CAPTURE_DIR, CH1, CH2, DIM, GOOD, RES, WARN, set_log_freq_ticks
+from .ui_common import BAD, CAPTURE_DIR, CH1, CH2, DIM, GOOD, RES, WARN, mic_readout, set_log_freq_ticks
 
 CORRECTION_DIR = CAPTURE_DIR.parent / "corrections"
 
@@ -77,6 +78,15 @@ class SweepPanel:
         row.addWidget(QtWidgets.QLabel("to"))
         row.addWidget(self.sp_hi)
         f.addRow("Band", row)
+        self.chk_pilot = QtWidgets.QCheckBox(f"Timing pilot, {DEFAULT_PILOT_HZ / 1000:.0f} kHz at {DEFAULT_PILOT_DBFS:.0f} dBFS")
+        self.chk_pilot.setChecked(True)
+        self.chk_pilot.setToolTip(
+            "Plays a quiet steady tone along with the markers and the sweep. A recording device can lose\n"
+            "or repeat single samples; inside a sweep that cannot be seen from the sweep, but it shows as\n"
+            "a jump in the tone's phase. Each one found is undone before the sweep is analysed, and the\n"
+            "tone is taken out again. Timing steps, under Quality, says what was found.\n"
+            "The tone is heard as a faint whistle. Untick it to play the sweep alone.")
+        f.addRow("", self.chk_pilot)
         lay.addWidget(grp)
 
         acq = QtWidgets.QGroupBox("Acquire")
@@ -199,6 +209,7 @@ class SweepPanel:
         group("Quality", [
             ("markers", "Markers found"),
             ("drift", "Clock drift"),
+            ("steps", "Timing steps"),
             ("explained", "Explained"),
             ("snr", "Direct sound over noise"),
             ("peak", "CH2 peak"),
@@ -219,8 +230,15 @@ class SweepPanel:
         group("Streams", [
             ("mode", "Mode out / in"),
             ("flags", "Over / underruns"),
+            ("mic", "Mic calibration"),
             ("src", "Source"),
         ])
+        self.meas["steps"].setToolTip(
+            "Single samples the recording lost (-1) or repeated (+1), found from the timing pilot and undone\n"
+            "before analysis, each with the frequency the sweep was at. 'about': it fell while the sweep hid\n"
+            "the pilot, and its moment is known only roughly. 'not watched': the run had no pilot.")
+        self.meas["mic"].setToolTip("The microphone calibration this run was analysed with. Its curve has been taken out of\n"
+                                    "every curve and figure shown. It is stored in the capture file.")
         self.meas["explained"].setToolTip("Share of the recording, inside the Band, that the measured linear response\n"
                                           "accounts for. Far below 95 % means lost audio or an overdriven speaker.")
         self.meas["snr"].setToolTip("The direct sound's peak over the noise just ahead of it in the impulse response.\n"
@@ -235,7 +253,8 @@ class SweepPanel:
     # ------------------------------------------------------------------ jobs
     def _spec(self) -> SweepSpec:
         return SweepSpec(dur=float(self.sp_dur.value()), level_dbfs=float(self.sp_level.value()),
-                         treble_relief_db=float(self.sp_relief.value()))
+                         treble_relief_db=float(self.sp_relief.value()),
+                         pilot_hz=DEFAULT_PILOT_HZ if self.chk_pilot.isChecked() else 0.0, pilot_dbfs=DEFAULT_PILOT_DBFS)
 
     def _band(self) -> tuple[float, float]:
         lo, hi = float(self.sp_lo.value()), float(self.sp_hi.value())
@@ -255,6 +274,7 @@ class SweepPanel:
             win._status(f"Sweep: {err}", BAD)
             return
         chan, excl, gate = win.cb_chan.currentIndex(), win.chk_excl.isChecked(), float(self.sp_gate.value())
+        mic = win.mic_cal()
 
         def job():
             from .audio_io import play_record
@@ -267,6 +287,8 @@ class SweepPanel:
             info = {"source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
                     "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
                     "channel": ("Left", "Right")[chan] if chan in (0, 1) else f"Channel {chan}"}
+            if mic is not None:
+                info[INFO_KEY] = mic.to_info()  # kept in the capture, so loading it gives the same result
             # Saved before it is analysed, so a recording is never lost to a refused analysis.
             saved = save_sweep_capture(CAPTURE_DIR, spec, fs, cap.rec, fs_rec, {}, info)
             try:
@@ -317,7 +339,7 @@ class SweepPanel:
         source = Path(rep.info.get("saved_to") or rep.info.get("loaded_from") or "").name
         try:
             c = design_correction(rep.f, rep.h_room, self._band(), max_boost_db=self.sp_boost.value(), source=source,
-                                  label=rep.info.get("channel", ""))
+                                  label=rep.info.get("channel", ""), mic=mic_title(rep.info))
             path = c.save(CORRECTION_DIR)
         except (ValueError, OSError) as err:
             self.win._status(f"Correction: {err}", BAD)
@@ -390,6 +412,8 @@ class SweepPanel:
         found_all = s["markers_found"] == s["markers_total"]
         self._set("markers", f"{s['markers_found']} / {s['markers_total']}", GOOD if found_all else BAD)
         self._set("drift", f"{s['drift_ppm']:+.2f} ppm")
+        text, kind = rep.timing_text()
+        self._set("steps", text, {"good": GOOD, "warn": WARN, "bad": BAD, "dim": DIM}[kind])
         ex = s["explained_pct"]
         self._set("explained", f"{ex:.2f} %", GOOD if ex >= 95.0 else (WARN if ex >= 90.0 else BAD))
         self._set("snr", f"{s['snr_db']:.1f} dB", GOOD if s["snr_db"] >= 40.0 else (WARN if s["snr_db"] >= 25.0 else BAD))
@@ -415,6 +439,7 @@ class SweepPanel:
             self._set("flags", "-")
         src = info.get("source", "-")
         self._set("src", f"{src} (file)" if "loaded_from" in info else src)
+        self._set("mic", *mic_readout(info))
 
         self.c_etc.setData(rep.t_ms, rep.etc_db)
         self.p_etc.setXRange(-5, 100, padding=0)

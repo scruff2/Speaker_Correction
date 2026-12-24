@@ -153,8 +153,20 @@ class ScopeWindow(QtWidgets.QMainWindow):
         f.addRow("Output", self.cb_out)
         f.addRow("Channel", self.cb_chan)
         f.addRow("Input", self.cb_in)
+        self.cb_cal = QtWidgets.QComboBox()
+        self.cb_cal.setToolTip(
+            "The calibration file of the microphone on Input. Its curve is taken out of every sweep and music\n"
+            "run, so that what is measured is the sound and not the microphone. The clock check does not use it.\n"
+            "0 deg: the file for the microphone pointed at the speaker. 90 deg: for the microphone pointed at\n"
+            "the ceiling. Use the one that matches how the microphone stands.\n"
+            "Files are looked for in the Microphone folder; Browse... takes one from anywhere.")
+        f.addRow("Mic cal", self.cb_cal)
         f.addRow("", self.chk_excl)
         lay.addWidget(dev)
+        self.cal_settings = CAPTURE_DIR.parent / "correct_songs_settings.json"
+        self._cal_busy = False
+        self.cb_in.currentIndexChanged.connect(lambda _: self._pick_cal_for_input())
+        self.cb_cal.activated.connect(self._cal_chosen)
 
         # Mode-specific controls live in a stack; page 0 is the clock test.
         self.ctrl_stack = QtWidgets.QStackedWidget()
@@ -370,11 +382,84 @@ class ScopeWindow(QtWidgets.QMainWindow):
                 self.cb_out.addItem(d.name, d)
             if d.max_in > 0:
                 self.cb_in.addItem(d.name, d)
-        for cb, want in ((self.cb_out, "realtek"), (self.cb_in, "fifine")):
-            for i in range(cb.count()):
-                if want in cb.itemText(i).lower():
-                    cb.setCurrentIndex(i)
-                    break
+        # The measurement microphone if it is there, else the stand-in used before it arrived.
+        for cb, wants in ((self.cb_out, ("realtek",)), (self.cb_in, ("umik", "fifine"))):
+            found = next((i for want in wants for i in range(cb.count()) if want in cb.itemText(i).lower()), None)
+            if found is not None:
+                cb.setCurrentIndex(found)
+        self._fill_calibrations()
+
+    # ------------------------------------------------------------------ microphone calibration
+    def _fill_calibrations(self, extra=None):
+        """List the calibration files found, then choose the one that goes with the input device."""
+        from .mic_cal import find_calibrations
+
+        self._cal_busy = True
+        self.cb_cal.clear()
+        self.cb_cal.addItem("None (uncalibrated)", None)
+        cals = find_calibrations()
+        if extra is not None and all(Path(c.path) != Path(extra.path) for c in cals):
+            cals.append(extra)
+        for c in cals:
+            self.cb_cal.addItem(c.title, c)
+            self.cb_cal.setItemData(self.cb_cal.count() - 1, c.path, QtCore.Qt.ToolTipRole)
+        self.cb_cal.addItem("Browse...", "browse")
+        self._cal_busy = False
+        self._pick_cal_for_input()
+
+    def _pick_cal_for_input(self):
+        """The calibration last used with this input device; failing that a UMIK's 0-degree file, else none."""
+        if self._cal_busy or self.cb_cal.count() == 0:
+            return
+        from .batch import load_settings
+        from .mic_cal import default_for_device
+
+        name = self.cb_in.currentText()
+        cals = [self.cb_cal.itemData(i) for i in range(self.cb_cal.count())]
+        remembered = load_settings(self.cal_settings).get("mic_cal", {}).get(name)
+        index = 0
+        if remembered is not None:
+            index = next((i for i, c in enumerate(cals) if hasattr(c, "path") and Path(c.path) == Path(remembered)), 0)
+        else:
+            want = default_for_device(name, [c for c in cals if hasattr(c, "path")])
+            index = 0 if want is None else next(
+                (i for i, c in enumerate(cals) if hasattr(c, "path") and Path(c.path) == Path(want.path)), 0)
+        self.cb_cal.setCurrentIndex(index)
+
+    def _cal_chosen(self, index: int):
+        from .batch import load_settings, save_settings
+        from .mic_cal import load_calibration
+
+        if self.cb_cal.itemData(index) == "browse":
+            from .mic_cal import MIC_DIR
+
+            start = str(MIC_DIR if MIC_DIR.is_dir() else CAPTURE_DIR.parent)
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Microphone calibration file", start,
+                                                            "Calibration files (*.txt *.cal *.csv *.frd);;All files (*)")
+            if not path:
+                self._pick_cal_for_input()
+                return
+            try:
+                cal = load_calibration(Path(path))
+            except ValueError as err:
+                self._status(f"Mic cal: {err}", BAD)
+                self._pick_cal_for_input()
+                return
+            self._cal_busy = True
+            self._fill_calibrations(extra=cal)
+            self._cal_busy = False
+            index = next(i for i in range(self.cb_cal.count())
+                         if hasattr(self.cb_cal.itemData(i), "path") and Path(self.cb_cal.itemData(i).path) == Path(path))
+            self.cb_cal.setCurrentIndex(index)
+        cal = self.cb_cal.itemData(index)
+        settings = load_settings(self.cal_settings)
+        settings.setdefault("mic_cal", {})[self.cb_in.currentText()] = cal.path if hasattr(cal, "path") else ""
+        save_settings(self.cal_settings, settings)
+
+    def mic_cal(self):
+        """The calibration chosen for the next run, or None."""
+        cal = self.cb_cal.currentData()
+        return cal if hasattr(cal, "to_info") else None
 
     # ------------------------------------------------------------------ jobs
     def _stimulus(self):
@@ -491,7 +576,9 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self._set("drift", f"{s['drift_ppm']:+.2f} ppm")
         self._set("offset", f"{s['start_offset_ms']:.3f} ms")
         self._set("resid", f"{s['resid_rms_us']:.2f} / {s['resid_peak_us']:.2f} us", resid_color)
-        self._set("disc", str(s["discontinuities"]), GOOD if s["discontinuities"] == 0 else BAD)
+        sizes = s.get("discontinuity_samples", [])
+        self._set("disc", str(s["discontinuities"]) + (f"  ({', '.join(f'{v:+.1f}' for v in sizes)} samples)" if sizes else ""),
+                  GOOD if s["discontinuities"] == 0 else BAD)
         found_all = s["markers_found"] == s["markers_total"]
         self._set("markers", f"{s['markers_found']} / {s['markers_total']}", GOOD if found_all else BAD)
         self._set("snr", f"{s['marker_snr_db_min']:.1f} / {s['marker_snr_db_median']:.1f} dB")

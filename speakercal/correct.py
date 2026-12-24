@@ -68,13 +68,19 @@ def flatness_db(grid: np.ndarray, resp_db: np.ndarray, band: tuple[float, float]
     return float(np.std(resp_db[sel]))
 
 
-def minimum_phase_fir(grid: np.ndarray, gain_db: np.ndarray, fs: int, n_taps: int | None = None) -> np.ndarray:
-    """A minimum-phase FIR filter whose magnitude follows gain_db (0 dB outside the grid)."""
+def minimum_phase_fir(grid: np.ndarray, gain_db: np.ndarray, fs: int, n_taps: int | None = None,
+                      hold_ends: bool = False) -> np.ndarray:
+    """A minimum-phase FIR filter whose magnitude follows gain_db.
+
+    Outside the grid the gain is 0 dB, or with `hold_ends` the value at the
+    nearest end of the grid, for a curve that does not come back to 0 dB there.
+    """
     if n_taps is None:
         n_taps = 2 * int(round(4096 * fs / 48000.0))
     nfft = 1 << int(np.ceil(np.log2(8 * n_taps)))
     ff = rfftfreq(nfft, 1.0 / fs)
-    g = np.interp(np.log(np.maximum(ff, 1e-3)), np.log(grid), gain_db, left=0.0, right=0.0)
+    left, right = (float(gain_db[0]), float(gain_db[-1])) if hold_ends else (0.0, 0.0)
+    g = np.interp(np.log(np.maximum(ff, 1e-3)), np.log(grid), gain_db, left=left, right=right)
     cep = irfft(g * (np.log(10.0) / 20.0), nfft)
     # Fold the cepstrum onto positive time: the minimum-phase system with the same magnitude.
     fold = np.zeros(nfft)
@@ -105,6 +111,9 @@ class Correction:
     # applied to the measured response first and the result smoothed. None in files
     # saved before this was stored.
     after_db: np.ndarray | None = None
+    # The microphone calibration the run was analysed with, e.g. "7226051.txt (0 deg)". Empty: none,
+    # so the microphone's own response is part of what the correction corrects.
+    mic: str = ""
 
     @property
     def name(self) -> str:
@@ -122,6 +131,7 @@ class Correction:
         lines = [
             f"{self.label or 'no label'}: {self.name}",
             f"made {self.created or 'unknown'} from {self.source or 'an unknown run'}",
+            f"microphone calibration: {self.mic or 'none (its response is part of the correction)'}",
             f"band {self.band[0]:.0f} to {self.band[1]:.0f} Hz, smoothing 1/{self.fraction} octave",
             f"limits +{self.max_boost_db:.0f} / -{self.max_cut_db:.0f} dB, "
             f"gain used {np.min(self.gain_db[inb]):+.1f} to {np.max(self.gain_db[inb]):+.1f} dB",
@@ -183,7 +193,7 @@ class Correction:
     def meta(self) -> dict:
         return {"band": [float(self.band[0]), float(self.band[1])], "max_boost_db": self.max_boost_db,
                 "max_cut_db": self.max_cut_db, "fraction": self.fraction, "target_db": self.target_db,
-                "source": self.source, "created": self.created, "label": self.label}
+                "source": self.source, "created": self.created, "label": self.label, "mic": self.mic}
 
     def arrays(self) -> dict:
         """What a capture or a correction file stores."""
@@ -211,7 +221,7 @@ class Correction:
             before_db=np.asarray(d["corr_before_db"], dtype=np.float64), band=tuple(m["band"]),
             max_boost_db=m["max_boost_db"], max_cut_db=m["max_cut_db"], fraction=m["fraction"],
             target_db=m["target_db"], source=m.get("source", ""), created=m.get("created", ""), path=path, label=m.get("label", ""),
-            after_db=after,
+            after_db=after, mic=m.get("mic", ""),
         )
 
     @staticmethod
@@ -259,7 +269,7 @@ def smoothed_response_db(f: np.ndarray, h: np.ndarray, fraction: int = 6, applie
 
 def design_correction(f: np.ndarray, h: np.ndarray, band: tuple[float, float] = (200.0, 8000.0),
                       max_boost_db: float = 12.0, max_cut_db: float = 24.0, fraction: int = 6,
-                      source: str = "", label: str = "") -> Correction:
+                      source: str = "", label: str = "", mic: str = "") -> Correction:
     """Design the correction that flattens a measured response inside `band`.
 
     `h` is the response from the signal that was played to the recording, so
@@ -278,7 +288,7 @@ def design_correction(f: np.ndarray, h: np.ndarray, band: tuple[float, float] = 
     c = Correction(
         f=grid, gain_db=gain, before_db=chain_db, band=(float(band[0]), float(band[1])),
         max_boost_db=float(abs(max_boost_db)), max_cut_db=float(abs(max_cut_db)), fraction=int(fraction),
-        target_db=target, source=source, created=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), label=label,
+        target_db=target, source=source, created=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), label=label, mic=mic,
     )
     c.after_db = predict_response_db(c, f, h)
     return c

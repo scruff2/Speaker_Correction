@@ -57,6 +57,8 @@ class SyncReport:
             "resid_peak_us": float(np.max(np.abs(c.resid_s[used])) * 1e6),
             "discontinuities": int(len(c.bad_intervals)),
             "interval_threshold_us": c.threshold_s * 1e6,
+            # Size of each break in recording samples: negative, the recording lost samples there.
+            "discontinuity_samples": [round(float(c.interval_dev_s[k]) * self.fs_rec, 2) for k in c.bad_intervals],
             "marker_snr_db_min": float(np.min(self.hits.snr_db)),
             "marker_snr_db_median": float(np.median(self.hits.snr_db)),
             "phase_span_before_deg": float(np.ptp(self.phase_before_deg)),
@@ -67,6 +69,9 @@ class SyncReport:
             "clipped": bool(self.clipped),
             **(self.integrity.summary() if self.integrity is not None else {}),
         }
+
+
+STEP_FLOOR_SAMPLES = 0.6  # the smallest jump between markers that counts as a break, in recording samples
 
 
 def _mono(x: np.ndarray) -> np.ndarray:
@@ -83,7 +88,11 @@ def analyze(schedule: Schedule, rec: np.ndarray, fs_rec: int, info: dict | None 
             "and that the correct input is selected"
         )
     hits = find_markers(rec, fs_rec, schedule.marker, schedule.fs, schedule.marker_starts(), schedule.marker_spec)
-    clock = fit_clock(hits)
+    # A break is flagged from 0.6 of a sample: one dropped or doubled sample is the smallest there
+    # can be, and a device that slips one sample at a time must not read as clean (a UMIK-1 did,
+    # every 6 s, under the earlier limit of 30 us). A jittery clock raises the limit by itself,
+    # since it is never below six times the scatter of the intervals.
+    clock = fit_clock(hits, min_threshold_s=STEP_FLOOR_SAMPLES / fs_rec)
     n_out = len(schedule.samples)
 
     aligned = retime(rec, fs_rec, schedule.fs, n_out, clock.ratio, clock.run_offsets, clock.run_starts_play)

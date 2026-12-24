@@ -31,7 +31,7 @@ puts the recording on the playback timebase before anything is divided.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -40,7 +40,9 @@ from scipy.fft import irfft, next_fast_len, rfft, rfftfreq
 from scipy.signal import butter, hilbert, sosfiltfilt
 
 from .correct import flatness_db, log_grid, smooth_fractional_octave, smoothed_response_db
+from .mic_cal import MicCalibration, mic_title
 from .music import build_music_schedule
+from .pilot import PilotTrack, remove_pilot, track_pilot
 from .signals import MarkerSpec, Schedule, db_to_lin, lin_to_db
 from .sync import ClockFit, MarkerHits, find_markers, fit_clock, retime
 
@@ -52,6 +54,22 @@ HARMONICS = (2, 3, 4, 5)
 ROOM_MS = 170.0  # response "with room": as much of the room as a music run's standard model sees
 NFFT = 65536
 
+# The timing pilot. A recording device can lose or repeat single samples (a UMIK-1 lost one about
+# every 6 s). In a sweep that cannot be seen from the sweep itself: the room's reverberation turns
+# the phase of the recording by more than one sample does, everywhere below about 8 kHz. A steady
+# tone is different. In a room that is not changing its phase stands still, so a lost sample shows
+# as a jump of exactly 360 degrees * f / fs: 90 degrees at 12 kHz and 48 kHz.
+MAX_PILOT_DBFS = -30.0  # no pilot is built above this level
+# 12 kHz: above the band a correction acts in, and still passed at nearly full level by speakers,
+# microphones and Bluetooth codecs. (At 16 kHz the LRS+ with the fifine arrived 23 to 26 dB down,
+# at 12 kHz 4 to 5 dB down.) One sample is a quarter of a cycle there.
+DEFAULT_PILOT_HZ = 12000.0
+DEFAULT_PILOT_DBFS = -40.0  # a hundredth of the power of a sweep at -20 dBFS
+PILOT_RATE_TOL_PPM = 1.0  # one sample taken the wrong way across a sweep reads as about 2 ppm
+PILOT_FADE_S = 0.05
+PILOT_GUARD_HZ = 1500.0  # the sweep hides the pilot while it is this close to it...
+PILOT_TAIL_S = 0.15  # ...and for this long after, while the room still rings at that frequency
+
 
 @dataclass(frozen=True)
 class SweepSpec:
@@ -62,10 +80,18 @@ class SweepSpec:
     treble_relief_db: float = 6.0  # how much quieter the sweep is above relief_to_hz
     relief_from_hz: float = 1500.0
     relief_to_hz: float = 3000.0
+    # The timing pilot: a quiet steady tone played from the first marker to the last. 0 Hz: none,
+    # which is also what a capture saved before the pilot existed reads as.
+    pilot_hz: float = 0.0
+    pilot_dbfs: float = -40.0
 
     def __post_init__(self):
         if self.level_dbfs > MAX_SWEEP_DBFS + 1e-9:
             raise ValueError(f"sweep level {self.level_dbfs:.0f} dBFS is above the limit of {MAX_SWEEP_DBFS:.0f} dBFS")
+        if self.pilot_hz < 0:
+            raise ValueError("the pilot frequency cannot be negative; 0 switches the pilot off")
+        if self.pilot_hz > 0 and self.pilot_dbfs > MAX_PILOT_DBFS + 1e-9:
+            raise ValueError(f"pilot level {self.pilot_dbfs:.0f} dBFS is above the limit of {MAX_PILOT_DBFS:.0f} dBFS")
         if not (0 < self.f1 < self.f2):
             raise ValueError("the sweep must run upward between two positive frequencies")
         if self.dur < 1.0:
@@ -105,9 +131,35 @@ def sweep_signal(fs: int, spec: SweepSpec = SweepSpec()) -> np.ndarray:
     return x
 
 
+def pilot_signal(n: int, fs: int, spec: SweepSpec) -> np.ndarray:
+    """The timing pilot over n samples: a steady tone, faded in and out."""
+    if spec.pilot_hz > 0.45 * fs:
+        raise ValueError(f"the pilot must stay below {0.45 * fs:.0f} Hz at this sample rate")
+    x = db_to_lin(spec.pilot_dbfs) * np.sin(2.0 * np.pi * spec.pilot_hz * np.arange(n) / fs)
+    fade = int(PILOT_FADE_S * fs)
+    ramp = 0.5 - 0.5 * np.cos(np.pi * np.arange(fade) / fade)
+    x[:fade] *= ramp
+    x[-fade:] *= ramp[::-1]
+    return x
+
+
+def _build(fs: int, spec: SweepSpec) -> tuple[Schedule, np.ndarray]:
+    """The schedule, and the sweep alone as it sits in it (what the recording is divided by)."""
+    sweep = sweep_signal(fs, spec)
+    sched = build_music_schedule(sweep, fs, gap=GAP_S, marker_spec=MarkerSpec(level_dbfs=MARKER_DBFS))
+    if spec.pilot_hz <= 0:
+        return sched, sweep
+    total = sched.samples + pilot_signal(len(sched.samples), fs, spec)
+    # The pilot adds to whatever else is playing. Where the sum would pass the limit that holds
+    # for a sweep, everything is turned down together, so the limit holds for the sum as well.
+    gain = min(1.0, db_to_lin(MAX_SWEEP_DBFS) / float(np.max(np.abs(total))))
+    sched.samples = total * gain
+    return sched, sweep * gain
+
+
 def build_sweep_schedule(fs: int = 48000, spec: SweepSpec = SweepSpec()) -> Schedule:
-    """Markers, silence, the sweep, silence, markers."""
-    return build_music_schedule(sweep_signal(fs, spec), fs, gap=GAP_S, marker_spec=MarkerSpec(level_dbfs=MARKER_DBFS))
+    """Markers, silence, the sweep, silence, markers; and the timing pilot through all of it, if the spec has one."""
+    return _build(fs, spec)[0]
 
 
 def _window(n: int, pre: int, rise: int, length: int, fall: int) -> np.ndarray:
@@ -124,6 +176,7 @@ def _window(n: int, pre: int, rise: int, length: int, fall: int) -> np.ndarray:
     return w
 
 
+MIN_SNR_FOR_CONTINUITY_DB = 25.0  # below this the continuity figures are noise, and the fault named is the level
 MAX_TILT_US_PER_S = 100.0  # arrival may not slide by more than this through the sweep (100 ppm of rate error)
 MAX_STEP_US = 400.0  # nor jump by more than this between the lower and the upper bands
 
@@ -182,6 +235,19 @@ class SweepReport:
     info: dict = field(default_factory=dict)
     tilt_us_per_s: float = 0.0  # how far the direct sound's arrival slides through the sweep
     step_us: float = 0.0  # largest jump in arrival between the lower and the upper bands
+    pilot: PilotTrack | None = None  # the timing pilot as it was found, if the run had one
+
+    def timing_steps(self) -> list[dict]:
+        """The single-sample steps the pilot found, each with the sweep frequency it fell at (None: outside the sweep)."""
+        if self.pilot is None or not self.pilot.found:
+            return []
+        seg = next(s for s in self.schedule.segments if s.kind == "music")
+        out = []
+        for (t_rec, n), guess in zip(self.pilot.steps, self.pilot.in_hidden):
+            t_in = (t_rec - self.clock.offset_s) / self.clock.ratio - seg.start / self.fs
+            hz = float(self.spec.f1 * np.exp(t_in / self.spec.rate)) if 0.0 <= t_in <= self.spec.dur else None
+            out.append({"t_rec_s": float(t_rec), "samples": int(n), "sweep_hz": hz, "time_uncertain": bool(guess)})
+        return out
 
     def flatness(self) -> float:
         g, db = smoothed_response_db(self.f, self.h_room)
@@ -211,7 +277,49 @@ class SweepReport:
             "hd2_1k_db": self.hd_at(2, 1000.0), "hd3_1k_db": self.hd_at(3, 1000.0), "thd_1k_db": thd_1k,
             "rec_peak_dbfs": float(lin_to_db(self.rec_peak)),
             "clipped": bool(self.rec_peak >= 0.999),
+            "mic_calibration": mic_title(self.info) or "none",
+            **self._pilot_summary(),
         }
+
+    def _pilot_summary(self) -> dict:
+        p = self.pilot
+        if p is None:
+            return {"pilot_hz": 0.0, "pilot_found": False, "timing_steps": []}
+        steps = self.timing_steps()
+        return {
+            "pilot_hz": p.hz, "pilot_found": bool(p.found), "pilot_steady": bool(p.steady),
+            "pilot_snr_db": p.snr_db, "pilot_level_dbfs": p.level_dbfs,
+            "pilot_rate_ppm": p.rate_ppm, "pilot_scatter_us": p.scatter_us,
+            # The markers' rate less the pilot's. Near zero when every step was found and undone the right way.
+            "pilot_rate_gap_ppm": float(self.clock.drift_ppm - p.rate_ppm) if p.found else float("nan"),
+            "timing_steps": steps, "timing_steps_unresolved": int(p.unresolved),
+        }
+
+    def timing_text(self) -> tuple[str, str]:
+        """One line on single-sample steps for a readout, and how to take it: good, warn or dim."""
+        p = self.pilot
+        if p is None:
+            return "not watched (no pilot)", "dim"
+        if not p.found:
+            return f"pilot not found ({p.snr_db:.0f} dB over noise)", "warn"
+        if not p.steady:
+            return (f"pilot unsteady, not used ({p.jumps_seen} jumps, scatter {p.scatter_us:.0f} us): "
+                    "was the microphone or something near it moving?"), "bad"
+        steps = self.timing_steps()
+        gap = float(self.clock.drift_ppm - p.rate_ppm)
+        doubt = (f"; markers and pilot differ by {gap:+.1f} ppm" if (steps or p.unresolved) and abs(gap) > PILOT_RATE_TOL_PPM
+                 else "")
+        if not steps and not p.unresolved:
+            return "none", "good"
+        parts = []
+        for s in steps:
+            where = "outside the sweep" if s["sweep_hz"] is None else (
+                f"{s['sweep_hz'] / 1000:.1f} kHz" if s["sweep_hz"] >= 1000 else f"{s['sweep_hz']:.0f} Hz")
+            parts.append(f"{s['samples']:+d} at {where}" + (" (about)" if s["time_uncertain"] else ""))
+        text = f"{len(steps)} repaired: " + ", ".join(parts) if steps else "none repaired"
+        if p.unresolved:
+            text += f"; {p.unresolved} jump{'s' if p.unresolved != 1 else ''} not a whole sample, left alone"
+        return text + doubt, "bad" if doubt else "warn"
 
 
 def gated_response_db(report_or_ir, i0: int, fs: int, gate_ms: float) -> tuple[np.ndarray, float]:
@@ -243,6 +351,12 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
     rec_peak = float(np.max(np.abs(rec))) if len(rec) else 0.0
     if rec_peak < 1e-6:
         raise ValueError("the recording is silent (digital zero): check that the microphone is not muted")
+    # The microphone's own response comes out here, once, so that everything below is in terms of
+    # the sound. The run's info carries the calibration; the peak above is the raw recording's,
+    # since clipping is a matter of what the converter saw.
+    mic = MicCalibration.from_info(info)
+    if mic is not None:
+        rec = mic.remove_from(rec, fs_rec)
     fs = schedule.fs
     hits = find_markers(rec, fs_rec, schedule.marker, fs, schedule.marker_starts(), schedule.marker_spec)
     seg_start = next(s for s in schedule.segments if s.kind == "music").start / fs
@@ -257,11 +371,45 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
     # yardstick for a 10 s gap (it refused two good sweeps on 2026-12-20). So that test is
     # switched off here, and continuity is checked further down from the sweep itself.
     clock = fit_clock(hits, min_threshold_s=1.0)
+    seg = next(s for s in schedule.segments if s.kind == "music")
+
+    # The timing pilot, if the run was played with one: single samples the recording lost or
+    # repeated show as jumps in its phase. Each is undone by giving the stretch after it its own
+    # offset, and the clock's rate is fitted again with the steps taken out of the markers' times.
+    pilot, hidden = None, []
+    if spec.pilot_hz > 0:
+        lo, hi = spec.pilot_hz - PILOT_GUARD_HZ, min(spec.pilot_hz + PILOT_GUARD_HZ, spec.f2)
+        if spec.f1 < lo < spec.f2:  # the stretch of the sweep that passes through the pilot's frequency
+            hidden = [(seg.start / fs + spec.rate * float(np.log(lo / spec.f1)),
+                       seg.start / fs + spec.rate * float(np.log(hi / spec.f1)) + PILOT_TAIL_S)]
+        span = (PILOT_FADE_S + 0.02, len(schedule.samples) / fs - PILOT_FADE_S - 0.02)
+
+        def to_rec(t_play: float) -> float:
+            return clock.offset_s + clock.ratio * t_play
+
+        pilot = track_pilot(rec, fs_rec, spec.pilot_hz, (to_rec(span[0]), to_rec(span[1])),
+                            [(to_rec(a), to_rec(b)) for a, b in hidden])
+        if pilot.found and pilot.steady and pilot.steps:
+            clock = _clock_with_steps(hits, pilot, fs_rec)
+            # The pilot's phase repeats every fs / f samples (4 at 12 kHz and 48 kHz), so a jump read
+            # as one sample one way could be three the other. The markers tell: a step undone the
+            # wrong way leaves the rate fitted to them off the pilot's own by 2 ppm or more.
+            period = fs_rec / spec.pilot_hz
+            if abs(clock.drift_ppm - pilot.rate_ppm) > PILOT_RATE_TOL_PPM and abs(period - round(period)) < 0.02:
+                for i, (t_step, n) in enumerate(pilot.steps):
+                    other = replace(pilot, steps=[(ts, m - int(np.sign(m)) * int(round(period))) if k == i else (ts, m)
+                                                  for k, (ts, m) in enumerate(pilot.steps)])
+                    trial = _clock_with_steps(hits, other, fs_rec)
+                    if abs(trial.drift_ppm - pilot.rate_ppm) < 0.5 * PILOT_RATE_TOL_PPM:
+                        pilot, clock = other, trial
+                        break
 
     # The recording on the playback timebase: after this the sweep in it has the length it was played with.
     aligned = retime(rec, fs_rec, fs, len(schedule.samples), clock.ratio, clock.run_offsets, clock.run_starts_play)
-    seg = next(s for s in schedule.segments if s.kind == "music")
-    x = schedule.samples[seg.start : seg.start + seg.length]
+    if pilot is not None and pilot.found:
+        aligned = remove_pilot(aligned, fs, spec.pilot_hz, hidden)  # it has done its work; the sweep is analysed without it
+    # The sweep alone, as it was played: with a pilot the schedule holds their sum.
+    x = _build(fs, spec)[1] if spec.pilot_hz > 0 else schedule.samples[seg.start : seg.start + seg.length]
     tail = int((GAP_S - 0.1) * fs)  # the room's tail after the sweep, stopping short of the closing markers
     y = aligned[seg.start : seg.start + seg.length + tail]
 
@@ -293,17 +441,6 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
     step_us = 0.0
     for k in range(2, len(arrival) - 1):
         step_us = max(step_us, abs(float(np.mean(arrival[k:]) - np.mean(arrival[:k]))) * 1e6)
-    if abs(tilt_us_per_s) > MAX_TILT_US_PER_S or step_us > MAX_STEP_US:
-        raise ValueError(
-            "the sweep does not line up with itself "
-            f"(arrival tilts by {tilt_us_per_s:+.0f} us per second, largest step {step_us:.0f} us): "
-            "samples were probably dropped or inserted during the sweep, so it cannot be analysed: repeat the run")
-
-    # Display: 5 ms before to 300 ms after the direct sound.
-    pre, post = int(0.005 * fs), int(0.300 * fs)
-    view = np.roll(ir_full, pre - i0)[: pre + post]
-    t_ms = (np.arange(len(view)) - pre) / fs * 1e3
-    etc_db = 20.0 * np.log10(np.maximum(np.abs(hilbert(view)), 1e-12) / peak)
 
     # Noise ahead of the direct sound, in a stretch that holds no harmonic: after the second
     # harmonic's own tail has died away and before the direct sound.
@@ -313,6 +450,35 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
     noise_at = i0 - int(round((adv2 - len2 - 0.02) * fs))
     noise_seg = np.roll(ir_full, -noise_at)[:n_len]
     snr_db = float(20.0 * np.log10(peak / (np.sqrt(np.mean(noise_seg**2)) + 1e-30)))
+
+    # A pilot that stood still, and whose own rate agrees with the markers', has watched the timing
+    # through the whole run far more closely than these band arrivals can: it would have shown a
+    # single lost sample. Then the figures above are the speaker's own delay differences (a small
+    # speaker's are large near its lower limit) and the run is not refused for them.
+    watched = (pilot is not None and pilot.found and pilot.steady
+               and abs(clock.drift_ppm - pilot.rate_ppm) <= PILOT_RATE_TOL_PPM)
+    if not watched and (abs(tilt_us_per_s) > MAX_TILT_US_PER_S or step_us > MAX_STEP_US):
+        moving = (" The timing pilot was unsteady as well: was the microphone, or something near it, moving?"
+                  if pilot is not None and pilot.found and not pilot.steady else "")
+        if snr_db < MIN_SNR_FOR_CONTINUITY_DB:  # said first: in noise this deep the pilot reads unsteady too
+            # Arrival times read from a sweep that barely clears the noise are noise themselves.
+            # Blaming lost samples would send the user after the wrong fault (it did, 2026-12-23).
+            raise ValueError(
+                f"the sweep is too quiet to analyse: the direct sound is only {snr_db:.0f} dB over the noise "
+                f"(recording peak {lin_to_db(rec_peak):.0f} dBFS). Raise the level or the volume, move the microphone "
+                "closer, or quieten the room, and repeat the run")
+        raise ValueError(
+            "the sweep does not line up with itself "
+            f"(arrival tilts by {tilt_us_per_s:+.0f} us per second, largest step {step_us:.0f} us): "
+            + ("the delay changed during the sweep, so it cannot be analysed: repeat the run with nothing moving." + moving
+               if moving else
+               "samples were probably dropped or inserted during the sweep, so it cannot be analysed: repeat the run"))
+
+    # Display: 5 ms before to 300 ms after the direct sound.
+    pre, post = int(0.005 * fs), int(0.300 * fs)
+    view = np.roll(ir_full, pre - i0)[: pre + post]
+    t_ms = (np.arange(len(view)) - pre) / fs * 1e3
+    etc_db = 20.0 * np.log10(np.maximum(np.abs(hilbert(view)), 1e-12) / peak)
 
     # Response with the room, on the same footing as a music run's standard model.
     f = rfftfreq(NFFT, 1.0 / fs)
@@ -378,8 +544,26 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
         gate_ms=float(gate_ms), valid_from_hz=valid_from,
         hd_f=hd_f, hd_db=hd_db, thd_db=thd_db, hd_noise_db=hd_noise_db,
         explained_pct=explained, snr_db=snr_db, rec_peak=rec_peak, band=band, info=dict(info or {}),
-        tilt_us_per_s=tilt_us_per_s, step_us=step_us,
+        tilt_us_per_s=tilt_us_per_s, step_us=step_us, pilot=pilot,
     )
+
+
+def _clock_with_steps(hits: MarkerHits, pilot: PilotTrack, fs_rec: int) -> ClockFit:
+    """The clock once the pilot's steps are known: one rate, and an offset for each stretch between steps.
+
+    The markers' times are first put back to where they would be had nothing
+    been lost, and the line is fitted through those. A step left in would
+    have gone into the rate: one sample across a 10 s sweep reads as 2 ppm.
+    """
+    whole = replace(hits, t_rec=hits.t_rec + pilot.lost_before(hits.t_rec) / fs_rec)
+    c = fit_clock(whole, min_threshold_s=1.0)
+    a, b = c.offset_s, c.ratio
+    offsets, starts, lost = [a], [-np.inf], 0.0
+    for t_step, n in pilot.steps:
+        starts.append((t_step + lost / fs_rec - a) / b)  # where the step falls on the playback timebase
+        lost -= n
+        offsets.append(a - lost / fs_rec)
+    return replace(c, run_offsets=np.asarray(offsets), run_starts_play=np.asarray(starts))
 
 
 def regate(report: SweepReport, gate_ms: float) -> None:

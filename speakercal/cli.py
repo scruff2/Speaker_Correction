@@ -29,6 +29,41 @@ def cmd_devices(_args) -> int:
     return 0
 
 
+def _input_device(pattern: str):
+    """The recording device. "auto": the measurement microphone if it is connected, else the fifine stand-in."""
+    from .audio_io import find_device
+
+    if pattern.lower() != "auto":
+        return find_device(pattern, "input")
+    for want in ("umik", "fifine"):
+        try:
+            return find_device(want, "input")
+        except Exception:
+            continue
+    return find_device("umik", "input")  # neither is there: let the usual message say what is
+
+
+def _add_calibration(args, in_name: str, info: dict) -> bool:
+    """Put the microphone calibration this run is to use into its info. False if the choice cannot be met."""
+    from .mic_cal import INFO_KEY, choose
+
+    try:
+        mic = choose(args.cal, in_name)
+    except ValueError as err:
+        print(f"Not run: {err}")
+        return False
+    if mic is not None:
+        info[INFO_KEY] = mic.to_info()
+        print(f"Microphone calibration: {mic.title}")
+    elif "umik" in in_name.lower():
+        print("Microphone calibration: none. This is the measurement microphone: its file is not being applied.")
+    return True
+
+
+CAL_HELP = ("microphone calibration: auto (a UMIK's 0-degree file from the Microphone folder, none for another "
+            "microphone), none, 0, 90, or the path of a file")
+
+
 def print_summary(summary: dict, info: dict) -> None:
     rows = [
         ("Sample rate, play / record", f"{summary['fs_play_hz']} / {summary['fs_rec_hz']} Hz"),
@@ -36,7 +71,9 @@ def print_summary(summary: dict, info: dict) -> None:
         ("Start offset", f"{summary['start_offset_ms']:.3f} ms"),
         ("Clock drift (record vs play)", f"{summary['drift_ppm']:+.2f} ppm"),
         ("Timing residual, rms / peak", f"{summary['resid_rms_us']:.2f} / {summary['resid_peak_us']:.2f} us"),
-        ("Discontinuities", f"{summary['discontinuities']}  (threshold {summary['interval_threshold_us']:.0f} us)"),
+        ("Discontinuities", f"{summary['discontinuities']}  (threshold {summary['interval_threshold_us']:.0f} us)"
+                            + ("  sizes " + ", ".join(f"{v:+.1f}" for v in summary.get("discontinuity_samples", [])) + " samples"
+                               if summary["discontinuities"] else "")),
         ("Marker SNR, min / median", f"{summary['marker_snr_db_min']:.1f} / {summary['marker_snr_db_median']:.1f} dB"),
         ("Tone phase span, uncorrected", f"{summary['phase_span_before_deg']:.2f} deg"),
         ("Tone phase span, linear fit", f"{summary['phase_span_after_deg']:.2f} deg"),
@@ -86,7 +123,7 @@ def cmd_sync(args) -> int:
         from .audio_io import ExclusiveModeError, SilentInputError, find_device, play_record
 
         out_dev = find_device(args.out, "output")
-        in_dev = find_device(getattr(args, "in"), "input")
+        in_dev = _input_device(getattr(args, "in"))
         fs_rec = args.fs_rec or int(in_dev.default_fs)
         print(f"Playing {sched.duration:.1f} s on '{out_dev.name}', recording '{in_dev.name}' ...")
         try:
@@ -151,6 +188,7 @@ def print_music_summary(s: dict, info: dict) -> None:
         ]
     else:
         rows.append(("Flatness in band", f"{s['flatness_db']:.1f} dB rms (no correction applied)"))
+    rows.append(("Microphone calibration", s.get("mic_calibration", "none")))
     for k in ("out_mode", "in_mode", "stream_flags", "file", "excerpt"):
         if k in info:
             rows.append((k.replace("_", " "), str(info[k])))
@@ -189,7 +227,7 @@ def cmd_music(args) -> int:
         from .audio_io import ExclusiveModeError, SilentInputError, find_device, play_record
 
         out_dev = find_device(args.out, "output")
-        in_dev = find_device(getattr(args, "in"), "input")
+        in_dev = _input_device(getattr(args, "in"))
         fs_rec = int(in_dev.default_fs)
         caps = []
         for k in range(passes):
@@ -206,6 +244,8 @@ def cmd_music(args) -> int:
         info.update({"source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
                      "out_mode": cap.out_mode, "in_mode": cap.in_mode,
                      "stream_flags": {key: sum(c.flags()[key] for c in caps) for key in cap.flags()}})
+        if not _add_calibration(args, in_dev.name, info):
+            return 2
 
     info["passes"] = passes
     info["channel"] = ("Left", "Right")[args.channel] if args.channel in (0, 1) else f"Channel {args.channel}"
@@ -221,6 +261,7 @@ def cmd_music(args) -> int:
 def cmd_correct(args) -> int:
     """Design a correction from a saved music capture and, optionally, write a corrected copy of a song."""
     from .correct import design_correction, export_corrected_wav, flatness_db
+    from .mic_cal import mic_title
     from .music import load_music_capture
 
     band = (args.band[0], args.band[1])
@@ -228,7 +269,7 @@ def cmd_correct(args) -> int:
     rep = load_music_capture(args.capture, band)
     corr = design_correction(rep.f, rep.h, band, max_boost_db=args.max_boost, max_cut_db=args.max_cut,
                              fraction=args.smooth, source=args.capture.name,
-                             label=args.label or rep.info.get("channel", ""))
+                             label=args.label or rep.info.get("channel", ""), mic=mic_title(rep.info))
     path = corr.save(CAPTURE_DIR.parent / "corrections")
     inb = (corr.f >= band[0]) & (corr.f <= band[1])
     rows = [
@@ -261,7 +302,8 @@ def cmd_sweep(args) -> int:
     from .sweep import SweepSpec, analyze_sweep, build_sweep_schedule, save_sweep_capture
 
     try:
-        spec = SweepSpec(dur=args.dur, level_dbfs=args.level, treble_relief_db=args.relief)
+        spec = SweepSpec(dur=args.dur, level_dbfs=args.level, treble_relief_db=args.relief,
+                         pilot_hz=args.pilot, pilot_dbfs=args.pilot_level)
     except ValueError as err:
         print(f"Not played: {err}")
         return 2
@@ -276,7 +318,7 @@ def cmd_sweep(args) -> int:
         from .audio_io import ExclusiveModeError, SilentInputError, find_device, play_record
 
         out_dev = find_device(args.out, "output")
-        in_dev = find_device(getattr(args, "in"), "input")
+        in_dev = _input_device(getattr(args, "in"))
         fs_rec = int(in_dev.default_fs)
         print(f"Playing a {spec.dur:.0f} s sweep at {spec.level_dbfs:.0f} dBFS on '{out_dev.name}', "
               f"recording '{in_dev.name}' ...")
@@ -290,6 +332,8 @@ def cmd_sweep(args) -> int:
         info = {"source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
                 "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
                 "channel": ("Left", "Right")[args.channel] if args.channel in (0, 1) else f"Channel {args.channel}"}
+        if not _add_calibration(args, in_dev.name, info):
+            return 2
     # Saved before it is analysed, so a recording is never lost to a refused analysis.
     path = save_sweep_capture(CAPTURE_DIR, spec, args.fs, np.asarray(rec), fs_rec, {}, info)
     try:
@@ -309,6 +353,9 @@ def cmd_sweep(args) -> int:
                   f"{s['level_dbfs']:.0f} dBFS, treble relief {s['treble_relief_db']:.0f} dB"),
         ("Markers found", f"{s['markers_found']} of {s['markers_total']}"),
         ("Clock drift", f"{s['drift_ppm']:+.2f} ppm"),
+        ("Timing steps", rep.timing_text()[0]),
+        *([("Timing pilot", f"{s['pilot_hz']:.0f} Hz, {s['pilot_snr_db']:.0f} dB over noise, rate {s['pilot_rate_ppm']:+.2f} ppm, "
+                            f"scatter {s['pilot_scatter_us']:.2f} us")] if s["pilot_found"] else []),
         ("Explained by the linear response", f"{s['explained_pct']:.2f} %"),
         ("Direct sound over noise", f"{s['snr_db']:.1f} dB"),
         ("Recording peak", f"{s['rec_peak_dbfs']:.1f} dBFS" + ("  CLIPPED" if s["clipped"] else "")),
@@ -318,6 +365,7 @@ def cmd_sweep(args) -> int:
         ("3rd harmonic at 1 kHz", pc(s["hd3_1k_db"])),
         ("Total at 1 kHz", pc(s["thd_1k_db"])),
         ("Noise alone would read", pc(floor)),
+        ("Microphone calibration", s["mic_calibration"]),
     ]
     for k in ("out_mode", "in_mode", "stream_flags"):
         if k in info:
@@ -401,9 +449,14 @@ def main(argv=None) -> int:
     w.add_argument("--level", type=float, default=-30.0, help="sweep level, dBFS (cannot exceed -20)")
     w.add_argument("--relief", type=float, default=6.0, help="how much quieter the sweep is above 3 kHz, dB")
     w.add_argument("--gate", type=float, default=5.0, help="gate for the speaker-alone response, ms")
+    w.add_argument("--pilot", type=float, default=12000.0,
+                   help="timing pilot, Hz: a quiet steady tone played with the sweep, from which lost or repeated "
+                        "samples are found and undone (0: none)")
+    w.add_argument("--pilot-level", type=float, default=-40.0, help="pilot level, dBFS (cannot exceed -30)")
     w.add_argument("--fs", type=int, default=48000, help="playback sample rate")
     w.add_argument("--out", default="realtek")
-    w.add_argument("--in", default="fifine")
+    w.add_argument("--in", default="auto", help="input device name fragment (default: the UMIK if connected, else the fifine)")
+    w.add_argument("--cal", default="auto", help=CAL_HELP)
     w.add_argument("--channel", type=int, default=0)
     w.add_argument("--shared", action="store_true", help="go through the Windows mixer (shared mode) instead of exclusive mode")
     w.add_argument("--sim", action="store_true")
@@ -439,7 +492,8 @@ def main(argv=None) -> int:
     m.add_argument("--correction", type=Path, help="play the excerpt through this saved correction")
     m.add_argument("--fs", type=int, default=48000, help="playback sample rate")
     m.add_argument("--out", default="realtek")
-    m.add_argument("--in", default="fifine")
+    m.add_argument("--in", default="auto", help="input device name fragment (default: the UMIK if connected, else the fifine)")
+    m.add_argument("--cal", default="auto", help=CAL_HELP)
     m.add_argument("--channel", type=int, default=0)
     m.add_argument("--shared", action="store_true", help="go through the Windows mixer (shared mode) instead of exclusive mode")
     m.add_argument("--sim", action="store_true")
@@ -463,7 +517,7 @@ def main(argv=None) -> int:
     s = sub.add_parser("sync", help="run a synchronization test")
     s.add_argument("--sim", action="store_true", help="use the simulated chain instead of hardware")
     s.add_argument("--out", default="realtek", help="output device name fragment")
-    s.add_argument("--in", default="fifine", help="input device name fragment")
+    s.add_argument("--in", default="auto", help="input device name fragment (default: the UMIK if connected, else the fifine)")
     s.add_argument("--channel", type=int, default=0, help="output channel to drive (0 = left)")
     s.add_argument("--shared", action="store_true", help="go through the Windows mixer (shared mode) instead of exclusive mode")
     s.add_argument("--fs", type=int, default=48000, help="playback sample rate")

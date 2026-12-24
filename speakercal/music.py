@@ -25,6 +25,7 @@ from scipy.io import wavfile
 from scipy.signal import csd, resample_poly, welch
 
 from .correct import Correction, flatness_db, smoothed_response_db
+from .mic_cal import MicCalibration, mic_title
 from .separate import RepeatSplit, align_pass, nonrepeatable_psd, sweep_model_length
 from .signals import MarkerSpec, Schedule, Segment, db_to_lin, lin_to_db, marker_chirp
 from .sync import ClockFit, MarkerHits, find_markers, fit_clock, sinc_interp
@@ -238,6 +239,7 @@ class MusicReport:
             "wander_peak_us": float(np.max(np.abs(self.wander_us[self.fine_ok] - np.mean(self.wander_us[self.fine_ok]))))
             if np.any(self.fine_ok) else float("nan"),
             "track_scatter_us": float(self.track_scatter_us),
+            "mic_calibration": mic_title(self.info) or "none",
             **({"correction": {
                 "name": self.correction.name,
                 "trim_db": self.correction_trim_db,
@@ -444,13 +446,20 @@ def smooth_track(t: np.ndarray, r: np.ndarray, w: np.ndarray, sigma_s: float = W
 
 
 def analyze_music(schedule: Schedule, rec: np.ndarray, fs_rec: int, info: dict | None = None,
-                  band: tuple[float, float] = (200.0, 8000.0), track_wander: bool = True) -> MusicReport:
+                  band: tuple[float, float] = (200.0, 8000.0), track_wander: bool = True,
+                  mic: MicCalibration | None = None) -> MusicReport:
     rec = np.asarray(rec, dtype=np.float64)
     if rec.ndim == 2:
         rec = rec[:, 0]
     rec_peak = float(np.max(np.abs(rec))) if len(rec) else 0.0
     if rec_peak < 1e-6:
         raise ValueError("the recording is silent (digital zero): check that the microphone is not muted")
+    # The microphone's own response comes out here, once: the response, the residual and the band
+    # levels below are then in terms of the sound. The calibration travels in the run's info; a
+    # later pass of the same run is given it directly. The peak above is the raw recording's.
+    mic = mic or MicCalibration.from_info(info)
+    if mic is not None:
+        rec = mic.remove_from(rec, fs_rec)
     fs = schedule.fs
     hits = find_markers(rec, fs_rec, schedule.marker, fs, schedule.marker_starts(), schedule.marker_spec)
     clock = fit_clock(hits)
@@ -655,7 +664,7 @@ def analyze_passes(schedule: Schedule, recs: list, fs_rec: int, info: dict | Non
     delays, drifts = [], []
     for k, rec in enumerate(recs[1:], start=2):
         try:
-            rep = analyze_music(schedule, rec, fs_rec, None, band)
+            rep = analyze_music(schedule, rec, fs_rec, None, band, mic=MicCalibration.from_info(info))
         except ValueError as err:
             raise ValueError(f"pass {k}: {err}") from err
         mask = np.minimum(mask, rep.mask)
