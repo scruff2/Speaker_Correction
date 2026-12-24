@@ -87,6 +87,13 @@ class SweepPanel:
             "tone is taken out again. Timing steps, under Quality, says what was found.\n"
             "The tone is heard as a faint whistle. Untick it to play the sweep alone.")
         f.addRow("", self.chk_pilot)
+        self.sp_lead = QtWidgets.QDoubleSpinBox(minimum=0.5, maximum=30, value=0.5, decimals=1, singleStep=0.5, suffix=" s")
+        self.sp_lead.setToolTip(
+            "Time before the first marker. Half a second is enough for a wired device.\n"
+            "A Bluetooth speaker plays nothing for the first two seconds of a stream, and its clock takes\n"
+            "ten or more to settle: set 10 s for one, and leave the Timing pilot ticked, which plays through\n"
+            "the lead-in and keeps the link awake.")
+        f.addRow("Lead-in", self.sp_lead)
         lay.addWidget(grp)
 
         acq = QtWidgets.QGroupBox("Acquire")
@@ -254,7 +261,8 @@ class SweepPanel:
     def _spec(self) -> SweepSpec:
         return SweepSpec(dur=float(self.sp_dur.value()), level_dbfs=float(self.sp_level.value()),
                          treble_relief_db=float(self.sp_relief.value()),
-                         pilot_hz=DEFAULT_PILOT_HZ if self.chk_pilot.isChecked() else 0.0, pilot_dbfs=DEFAULT_PILOT_DBFS)
+                         pilot_hz=DEFAULT_PILOT_HZ if self.chk_pilot.isChecked() else 0.0, pilot_dbfs=DEFAULT_PILOT_DBFS,
+                         lead_in_s=float(self.sp_lead.value()))
 
     def _band(self) -> tuple[float, float]:
         lo, hi = float(self.sp_lo.value()), float(self.sp_hi.value())

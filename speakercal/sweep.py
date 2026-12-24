@@ -44,7 +44,7 @@ from .mic_cal import MicCalibration, mic_title
 from .music import build_music_schedule
 from .pilot import PilotTrack, remove_pilot, track_pilot
 from .signals import MarkerSpec, Schedule, db_to_lin, lin_to_db
-from .sync import ClockFit, MarkerHits, find_markers, fit_clock, retime
+from .sync import ClockFit, MarkerHits, find_markers, fit_clock, retime, sinc_interp
 
 MAX_SWEEP_DBFS = -20.0  # no sweep is built above this level
 DEFAULT_SWEEP_DBFS = -30.0
@@ -84,8 +84,14 @@ class SweepSpec:
     # which is also what a capture saved before the pilot existed reads as.
     pilot_hz: float = 0.0
     pilot_dbfs: float = -40.0
+    # Time before the first marker. Half a second is enough for a wired device. A Bluetooth speaker
+    # plays nothing for the first two seconds of a stream and its clock takes ten or more to settle
+    # (JBL PartyBox, 2026-12-23): give it that long, with the pilot on to keep the link awake.
+    lead_in_s: float = 0.5
 
     def __post_init__(self):
+        if not (0.2 <= self.lead_in_s <= 30.0):
+            raise ValueError("the lead-in must be between 0.2 and 30 seconds")
         if self.level_dbfs > MAX_SWEEP_DBFS + 1e-9:
             raise ValueError(f"sweep level {self.level_dbfs:.0f} dBFS is above the limit of {MAX_SWEEP_DBFS:.0f} dBFS")
         if self.pilot_hz < 0:
@@ -146,7 +152,8 @@ def pilot_signal(n: int, fs: int, spec: SweepSpec) -> np.ndarray:
 def _build(fs: int, spec: SweepSpec) -> tuple[Schedule, np.ndarray]:
     """The schedule, and the sweep alone as it sits in it (what the recording is divided by)."""
     sweep = sweep_signal(fs, spec)
-    sched = build_music_schedule(sweep, fs, gap=GAP_S, marker_spec=MarkerSpec(level_dbfs=MARKER_DBFS))
+    sched = build_music_schedule(sweep, fs, gap=GAP_S, marker_spec=MarkerSpec(level_dbfs=MARKER_DBFS),
+                                 lead_in=spec.lead_in_s)
     if spec.pilot_hz <= 0:
         return sched, sweep
     total = sched.samples + pilot_signal(len(sched.samples), fs, spec)
@@ -290,6 +297,7 @@ class SweepReport:
             "pilot_hz": p.hz, "pilot_found": bool(p.found), "pilot_steady": bool(p.steady),
             "pilot_snr_db": p.snr_db, "pilot_level_dbfs": p.level_dbfs,
             "pilot_rate_ppm": p.rate_ppm, "pilot_scatter_us": p.scatter_us,
+            "pilot_wander_span_us": p.wander_span_us, "pilot_level_span_db": p.level_span_db,
             # The markers' rate less the pilot's. Near zero when every step was found and undone the right way.
             "pilot_rate_gap_ppm": float(self.clock.drift_ppm - p.rate_ppm) if p.found else float("nan"),
             "timing_steps": steps, "timing_steps_unresolved": int(p.unresolved),
@@ -303,14 +311,16 @@ class SweepReport:
         if not p.found:
             return f"pilot not found ({p.snr_db:.0f} dB over noise)", "warn"
         if not p.steady:
-            return (f"pilot unsteady, not used ({p.jumps_seen} jumps, scatter {p.scatter_us:.0f} us): "
-                    "was the microphone or something near it moving?"), "bad"
+            return (f"pilot unsteady, not used ({p.jumps_seen} jumps, scatter {p.scatter_us:.0f} us, level moved "
+                    f"{p.level_span_db:.0f} dB): was the microphone or something near it moving?"), "bad"
         steps = self.timing_steps()
         gap = float(self.clock.drift_ppm - p.rate_ppm)
         doubt = (f"; markers and pilot differ by {gap:+.1f} ppm" if (steps or p.unresolved) and abs(gap) > PILOT_RATE_TOL_PPM
                  else "")
+        # Wander worth a mention: more than a quarter of a sample, which a steady wired pair stays well under.
+        wander = f"; clock wander of {p.wander_span_us:.0f} us followed" if p.wander_span_us > 5.0 else ""
         if not steps and not p.unresolved:
-            return "none", "good"
+            return "none" + wander, "good"
         parts = []
         for s in steps:
             where = "outside the sweep" if s["sweep_hz"] is None else (
@@ -319,7 +329,7 @@ class SweepReport:
         text = f"{len(steps)} repaired: " + ", ".join(parts) if steps else "none repaired"
         if p.unresolved:
             text += f"; {p.unresolved} jump{'s' if p.unresolved != 1 else ''} not a whole sample, left alone"
-        return text + doubt, "bad" if doubt else "warn"
+        return text + wander + doubt, "bad" if doubt else "warn"
 
 
 def gated_response_db(report_or_ir, i0: int, fs: int, gate_ms: float) -> tuple[np.ndarray, float]:
@@ -382,15 +392,19 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
         if spec.f1 < lo < spec.f2:  # the stretch of the sweep that passes through the pilot's frequency
             hidden = [(seg.start / fs + spec.rate * float(np.log(lo / spec.f1)),
                        seg.start / fs + spec.rate * float(np.log(hi / spec.f1)) + PILOT_TAIL_S)]
-        span = (PILOT_FADE_S + 0.02, len(schedule.samples) / fs - PILOT_FADE_S - 0.02)
+        # The pilot is judged from just before the first marker: what a long lead-in is there to
+        # let pass (a link waking up, a clock settling) is not part of the measurement.
+        first_marker = float(schedule.marker_starts()[0]) / fs
+        span = (max(PILOT_FADE_S + 0.02, first_marker - 0.3), len(schedule.samples) / fs - PILOT_FADE_S - 0.02)
 
         def to_rec(t_play: float) -> float:
             return clock.offset_s + clock.ratio * t_play
 
         pilot = track_pilot(rec, fs_rec, spec.pilot_hz, (to_rec(span[0]), to_rec(span[1])),
-                            [(to_rec(a), to_rec(b)) for a, b in hidden])
-        if pilot.found and pilot.steady and pilot.steps:
+                            [(to_rec(a), to_rec(b)) for a, b in hidden], quiet_until=to_rec(0.0) - 0.05)
+        if pilot.found and pilot.steady:
             clock = _clock_with_steps(hits, pilot, fs_rec)
+        if pilot.found and pilot.steady and pilot.steps:
             # The pilot's phase repeats every fs / f samples (4 at 12 kHz and 48 kHz), so a jump read
             # as one sample one way could be three the other. The markers tell: a step undone the
             # wrong way leaves the rate fitted to them off the pilot's own by 2 ppm or more.
@@ -405,7 +419,16 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
                         break
 
     # The recording on the playback timebase: after this the sweep in it has the length it was played with.
-    aligned = retime(rec, fs_rec, fs, len(schedule.samples), clock.ratio, clock.run_offsets, clock.run_starts_play)
+    if pilot is not None and pilot.found and pilot.steady and len(pilot.wander_t):
+        # With the pilot's wander: each moment is read where the steady clock puts it, plus how far
+        # behind that the recording was running just then.
+        t_out = np.arange(len(schedule.samples)) / fs
+        which = np.searchsorted(np.asarray(clock.run_starts_play)[1:], t_out, side="right")
+        t_rec = np.asarray(clock.run_offsets)[which] + clock.ratio * t_out
+        aligned = sinc_interp(rec, (t_rec + pilot.wander_at(t_rec)) * fs_rec,
+                              cutoff=min(1.0, fs / (clock.ratio * fs_rec)))
+    else:
+        aligned = retime(rec, fs_rec, fs, len(schedule.samples), clock.ratio, clock.run_offsets, clock.run_starts_play)
     if pilot is not None and pilot.found:
         aligned = remove_pilot(aligned, fs, spec.pilot_hz, hidden)  # it has done its work; the sweep is analysed without it
     # The sweep alone, as it was played: with a pilot the schedule holds their sum.
@@ -532,7 +555,12 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
     lin_seg = np.zeros(nfft)
     seg_view = np.roll(ir_full, p1 - i0)[: p1 + lin_len] * _window(p1 + lin_len, p1, p1 // 2, lin_len, lin_len // 8)
     lin_seg[: p1 + lin_len] = seg_view
-    y_lin = irfft(X * rfft(np.roll(lin_seg, -p1), nfft), nfft)[: len(y)]
+    # The cut-out response goes back where it was found, at i0, not at zero delay. The markers put
+    # the direct sound within a sample or two of zero, and for a while this line assumed exactly
+    # zero: one sample off cost 6 points of Explained and two cost 24, all of it at high
+    # frequencies, with nothing wrong in the recording (LRS+ sweeps of 2026-12-20 read 93 %, a
+    # Bluetooth speaker 76 %).
+    y_lin = irfft(X * rfft(np.roll(lin_seg, i0 - p1), nfft), nfft)[: len(y)]
     sos = butter(4, [band[0], band[1]], btype="band", fs=fs, output="sos")
     yb, eb = sosfiltfilt(sos, y), sosfiltfilt(sos, y - y_lin)
     explained = 100.0 * (1.0 - float(np.sum(eb**2)) / max(float(np.sum(yb**2)), 1e-30))
@@ -555,7 +583,8 @@ def _clock_with_steps(hits: MarkerHits, pilot: PilotTrack, fs_rec: int) -> Clock
     been lost, and the line is fitted through those. A step left in would
     have gone into the rate: one sample across a 10 s sweep reads as 2 ppm.
     """
-    whole = replace(hits, t_rec=hits.t_rec + pilot.lost_before(hits.t_rec) / fs_rec)
+    # The pilot's wander comes off as well: the line is then the steady clock the wander is about.
+    whole = replace(hits, t_rec=hits.t_rec + pilot.lost_before(hits.t_rec) / fs_rec - pilot.wander_at(hits.t_rec))
     c = fit_clock(whole, min_threshold_s=1.0)
     a, b = c.offset_s, c.ratio
     offsets, starts, lost = [a], [-np.inf], 0.0

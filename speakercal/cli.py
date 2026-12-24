@@ -303,7 +303,7 @@ def cmd_sweep(args) -> int:
 
     try:
         spec = SweepSpec(dur=args.dur, level_dbfs=args.level, treble_relief_db=args.relief,
-                         pilot_hz=args.pilot, pilot_dbfs=args.pilot_level)
+                         pilot_hz=args.pilot, pilot_dbfs=args.pilot_level, lead_in_s=args.lead_in)
     except ValueError as err:
         print(f"Not played: {err}")
         return 2
@@ -453,6 +453,8 @@ def main(argv=None) -> int:
                    help="timing pilot, Hz: a quiet steady tone played with the sweep, from which lost or repeated "
                         "samples are found and undone (0: none)")
     w.add_argument("--pilot-level", type=float, default=-40.0, help="pilot level, dBFS (cannot exceed -30)")
+    w.add_argument("--lead-in", type=float, default=0.5,
+                   help="seconds before the first marker (0.5; about 10 for a Bluetooth speaker, which needs time to wake and settle)")
     w.add_argument("--fs", type=int, default=48000, help="playback sample rate")
     w.add_argument("--out", default="realtek")
     w.add_argument("--in", default="auto", help="input device name fragment (default: the UMIK if connected, else the fifine)")

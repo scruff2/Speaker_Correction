@@ -203,6 +203,95 @@ def test_a_sweep_buried_in_noise_is_called_too_quiet_and_a_click_does_not_hide_t
     assert quiet.found and clicked.found and abs(clicked.snr_db - quiet.snr_db) < 1.0
 
 
+def test_lead_in_gets_a_slow_starting_speaker_past_its_start():
+    """A Bluetooth speaker plays nothing for the first two seconds of a stream (JBL PartyBox, 2026-12-23)."""
+    with pytest.raises(ValueError, match="lead-in"):
+        SweepSpec(lead_in_s=0.0)
+    assert SweepSpec().lead_in_s == 0.5  # also what a capture saved before the setting existed reads as
+    short = SweepSpec(level_dbfs=-20.0, pilot_hz=DEFAULT_PILOT_HZ)
+    long = SweepSpec(level_dbfs=-20.0, pilot_hz=DEFAULT_PILOT_HZ, lead_in_s=6.0)
+    s_short, s_long = build_sweep_schedule(FS, short), build_sweep_schedule(FS, long)
+    assert len(s_long.samples) - len(s_short.samples) == int(5.5 * FS)
+    assert s_long.marker_starts()[0] == 6 * FS and s_short.marker_starts()[0] == FS // 2
+    # The pilot plays through the lead-in, which is what keeps such a link awake.
+    assert np.sqrt(np.mean(s_long.samples[FS : 5 * FS] ** 2)) > 0.5 * 10 ** (-40 / 20) / np.sqrt(2)
+
+    def swallowed(sched):  # the speaker's first two seconds never sound
+        played = sched.samples.copy()
+        played[: 2 * FS] = 0.0
+        return simulate_chain(played, FS, FS, ppm=-140.0, nonlinearity=0.0, noise_dbfs=-75.0)[0]
+
+    with pytest.raises(ValueError, match="markers before or after the sweep were not found"):
+        analyze_sweep(s_short, short, swallowed(s_short), FS)
+    rec = swallowed(s_long)
+    rep = analyze_sweep(s_long, long, rec, FS)
+    s = rep.summary()
+    assert s["markers_found"] == 6 and abs(s["drift_ppm"] + 140.0) < 0.1
+    # The pilot is judged against the room before playback, not against its own lead-in, and from the first marker on.
+    assert s["pilot_found"] and s["pilot_steady"] and s["pilot_snr_db"] > 30 and rep.timing_text() == ("none", "good")
+    # A sample lost in the lead-in is before the measurement and is nobody's concern; one after it is repaired.
+    i_lead, i_sweep = int(3.0 * FS), at(rep.clock, s_long, long, 2000.0)
+    fixed = analyze_sweep(s_long, long, np.delete(rec, [i_lead, i_sweep]), FS)
+    assert [x["samples"] for x in fixed.summary()["timing_steps"]] == [-1] and worst(fixed, rep) < 0.05
+
+
+def wandering(rec, wander_s):
+    """The recording as a clock that runs late by wander_s(t) would have made it."""
+    from speakercal.sync import sinc_interp
+
+    t = np.arange(len(rec)) / FS
+    return sinc_interp(rec, (t - wander_s(t)) * FS)
+
+
+def test_pilot_follows_a_clock_that_wanders():
+    """A Bluetooth speaker's clock does not hold one rate: tens of microseconds of wander over seconds (JBL PartyBox)."""
+    plain_sched, sched = build_sweep_schedule(FS, PLAIN), build_sweep_schedule(FS, PILOT)
+    kw = dict(ppm=-140.0, nonlinearity=0.0, noise_dbfs=-75.0)
+    ref = analyze_sweep(plain_sched, PLAIN, simulate_chain(plain_sched.samples, FS, FS, **kw)[0], FS)
+    rec, _ = simulate_chain(sched.samples, FS, FS, **kw)
+
+    def arc(t):  # 100 us from end to end of the run and back, with a quicker ripple on it
+        return 50e-6 * np.sin(2 * np.pi * t / 22.0) + 8e-6 * np.sin(2 * np.pi * t / 3.1)
+
+    rep = analyze_sweep(sched, PILOT, wandering(rec, arc), FS)
+    s = rep.summary()
+    assert s["pilot_steady"] and s["pilot_scatter_us"] < 1.0 and 25.0 < s["pilot_wander_span_us"] < 80.0
+    text, kind = rep.timing_text()
+    assert kind == "good" and text.startswith("none; clock wander of") and text.endswith("us followed")
+    # Followed, the markers fit as if the clock were steady, and the measurement is the steady one's.
+    assert np.max(np.abs(rep.clock.resid_s)) < 1e-6 and worst(rep, ref) < 0.15 and rep.explained_pct > 99.9
+    # The wander read off the pilot is the wander that was put in, give or take a straight line.
+    t = rep.pilot.wander_t
+    diff = rep.pilot.wander_s - arc(t)
+    diff -= np.polyval(np.polyfit(t, diff, 1), t)
+    assert np.std(diff) < 1e-6
+    # Lost samples are still found on top of it, and still repaired.
+    i = at(rep.clock, sched, PILOT, 1500.0)
+    both = analyze_sweep(sched, PILOT, np.delete(wandering(rec, arc), [i, i + 4 * FS]), FS)
+    assert [x["samples"] for x in both.summary()["timing_steps"]] == [-1, -1] and worst(both, ref) < 0.15
+    # Without a pilot the same wander goes unfollowed. The response is hardly hurt, since a slow change of
+    # delay becomes a change of phase; this is what following buys in timing, not in level.
+    blind = analyze_sweep(plain_sched, PLAIN, wandering(simulate_chain(plain_sched.samples, FS, FS, **kw)[0], arc), FS)
+    assert np.max(np.abs(blind.clock.resid_s)) > 2e-6 and worst(blind, ref) < 0.3
+
+
+def test_explained_does_not_depend_on_where_the_direct_sound_falls():
+    """The markers put the direct sound within a sample or two of zero delay, not at it. A model set at
+    exactly zero read 94 % for one sample off and 76 % for two, with nothing wrong (found 2026-12-23)."""
+    sched = build_sweep_schedule(FS, PLAIN)
+    seg = next(s for s in sched.segments if s.kind == "music")
+    found = {}
+    for shift in (0, -2, 2, 5):  # the sweep played that many samples late against its markers
+        played = sched.samples.copy()
+        played[seg.start - 10 : seg.start + seg.length + 10] = np.roll(played[seg.start - 10 : seg.start + seg.length + 10], shift)
+        rec, _ = simulate_chain(played, FS, FS, ppm=60.0, nonlinearity=0.0, noise_dbfs=-80.0)
+        rep = analyze_sweep(sched, PLAIN, rec, FS)
+        n = len(rep.ir_full)
+        found[shift] = rep.i0 if rep.i0 < n // 2 else rep.i0 - n
+        assert rep.explained_pct > 99.9, (shift, rep.explained_pct)
+    assert [found[s] - found[0] for s in (-2, 2, 5)] == [-2, 2, 5]  # the direct sound really did move
+
+
 def test_clock_check_flags_a_single_lost_sample():
     sched = build_sync_schedule(fs=FS)
     rec, _ = simulate_chain(sched.samples, FS, FS, ppm=-33.0, noise_dbfs=-70.0)
