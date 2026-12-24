@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .apo import graphic_eq_gain
+from .apo import device_pattern, graphic_eq_gain
 
 ON, BYPASS, OFF, ABSENT = "on", "bypass", "off", "absent"
 MAIN_MARK = "# Speaker correction for Equalizer APO"
@@ -128,15 +128,22 @@ def _describe_main(path: Path) -> dict:
     return out
 
 
-def read_state(config_dir: Path | None) -> LiveState:
-    """Find the correction that config.txt brings in, and whether it is on, bypassed or off."""
-    if config_dir is None:
-        return LiveState(Path("config.txt"), problem="Equalizer APO is not installed on this computer.")
+def _acts_together(a: str, b: str) -> bool:
+    """Whether two Device lines can both apply to one playback device. No Device line applies to all of them."""
+    return not a or not b or a.lower() == b.lower()
+
+
+def read_all(config_dir: Path | None) -> list[LiveState]:
+    """Every correction config.txt brings in, in the file's order, each with its own state.
+
+    There can be one for each playback device: a receiver and a Bluetooth
+    speaker each have theirs, and a Device line in each keeps them apart.
+    """
+    if config_dir is None or not (Path(config_dir) / "config.txt").is_file():
+        return []
     config = Path(config_dir) / "config.txt"
-    if not config.is_file():
-        return LiveState(config, problem=f"There is no config.txt in {config_dir}.")
     lines = _read_lines(config)
-    found = None
+    found: dict[str, tuple] = {}
     for i, raw in enumerate(lines):
         m = _INCLUDE.match(raw.rstrip("\r\n"))
         if not m:
@@ -151,20 +158,51 @@ def read_state(config_dir: Path | None) -> LiveState:
         else:
             continue
         commented = bool(m.group(2))
-        # An active line wins over a commented one; otherwise the first one found.
-        if found is None or (found[2] and not commented):
-            found = (i, stem, commented, kind)
-    if found is None:
+        # Of several lines for one correction an active one wins over a commented one; otherwise the first.
+        if stem not in found or (found[stem][1] and not commented):
+            found[stem] = (i, commented, kind)
+    out = []
+    for stem, (i, commented, kind) in found.items():
+        st = LiveState(config, OFF if commented else kind, stem, i)
+        if not st.main_file.is_file():
+            continue
+        for k, v in _describe_main(st.main_file).items():
+            setattr(st, k, v)
+        out.append(st)
+    for st in out:
+        # Another correction's line counts as acting on this one's sound only if both can apply to one device.
+        apart = {o.line_no for o in out if o is not st and not _acts_together(o.device, st.device)}
+        st.other_active = sum(1 for j, raw in enumerate(lines)
+                              if j != st.line_no and j not in apart and raw.strip() and not raw.lstrip().startswith("#"))
+    return out
+
+
+def read_state(config_dir: Path | None, stem: str | None = None) -> LiveState:
+    """One correction in config.txt, and whether it is on, bypassed or off.
+
+    `stem` names it. Without one it is the first that is not off, or failing
+    that the first.
+    """
+    if config_dir is None:
+        return LiveState(Path("config.txt"), problem="Equalizer APO is not installed on this computer.")
+    config = Path(config_dir) / "config.txt"
+    if not config.is_file():
+        return LiveState(config, problem=f"There is no config.txt in {config_dir}.")
+    every = read_all(config_dir)
+    if stem is not None:
+        every = [st for st in every if st.stem == stem]
+        if not every:
+            return LiveState(config, problem=f"config.txt does not include {stem}, or its file is missing.")
+    if not every:
         return LiveState(config, problem="config.txt does not include a correction exported by speakercal.")
-    i, stem, commented, kind = found
-    st = LiveState(config, OFF if commented else kind, stem, i)
-    if not st.main_file.is_file():
-        return LiveState(config, problem=f"{stem}\\{stem}.txt is missing from the config folder.")
-    for k, v in _describe_main(st.main_file).items():
-        setattr(st, k, v)
-    st.other_active = sum(1 for j, raw in enumerate(lines)
-                          if j != i and raw.strip() and not raw.lstrip().startswith("#"))
-    return st
+    return next((st for st in every if st.state != OFF), every[0])
+
+
+def for_device(states: list[LiveState], windows_name: str) -> LiveState | None:
+    """The correction that applies to a playback device, by its name as Windows lists it. None if none does."""
+    have = device_pattern(windows_name).lower()
+    named = [st for st in states if st.device and all(word in have for word in st.device.lower().split())]
+    return next(iter(named), next((st for st in states if not st.device), None))
 
 
 def bypass_text(st: LiveState) -> str:
@@ -183,11 +221,11 @@ def bypass_text(st: LiveState) -> str:
     return "\n".join(lines) + "\n"
 
 
-def set_state(config_dir: Path, state: str) -> LiveState:
-    """Put the installed correction on, in bypass or off, by rewriting its one line in config.txt."""
+def set_state(config_dir: Path, state: str, stem: str | None = None) -> LiveState:
+    """Put a correction on, in bypass or off, by rewriting its one line in config.txt. `stem` as for read_state."""
     if state not in (ON, BYPASS, OFF):
         raise ValueError(f"unknown state {state!r}")
-    st = read_state(config_dir)
+    st = read_state(config_dir, stem)
     if st.state == ABSENT:
         raise ValueError(st.problem)
     if state == BYPASS:
@@ -202,4 +240,4 @@ def set_state(config_dir: Path, state: str) -> LiveState:
     lines[st.line_no] = f"{indent}{'# ' if state == OFF else ''}Include: {target}{ending}"
     if lines[st.line_no] != old:
         st.config.write_bytes("".join(lines).encode("utf-8", errors="surrogateescape"))
-    return read_state(config_dir)
+    return read_state(config_dir, st.stem)

@@ -1006,10 +1006,11 @@
 <p>Corrected files are one way to apply a pair of corrections. The other is to load the pair into a system-wide equaliser, which then filters everything Windows plays to the device: any player, a browser, a streaming service. Nothing has to be re-made, and the filter is the same one the corrected files are made with. speakercal writes the files for <b>Equalizer APO</b>, a free equaliser of that kind. Installing it, and pointing it at the files, is done by hand.</p>
 <figure><img src="images/apo_export.png" alt="The Export for Equalizer APO window after an export"><figcaption>Export for Equalizer APO, after pressing EXPORT. The two numbered lines are what remains to be done by hand.</figcaption></figure>
 <ol>
-  <li><b>Export the pair.</b> In the Correct songs window choose the Left and Right corrections, then press <b>Export for Equalizer APO...</b>. Give the export a name, leave Device at "Any device" unless Equalizer APO is installed on more than one, and press <b>EXPORT</b>. A folder of that name is written under <code>equalizer_apo\</code>.</li>
+  <li><b>Export the pair.</b> In the Correct songs window choose the Left and Right corrections, then press <b>Export for Equalizer APO...</b>. Give the export a name, choose under Device the playback device the pair was measured on, and press <b>EXPORT</b>. "Any device" is only right if Equalizer APO is installed on that one device and no other. A folder of that name is written under <code>equalizer_apo\</code>.</li>
   <li><b>Install Equalizer APO.</b> In its Device Selector (Configurator in older versions), tick the playback device the speakers are on, and restart when asked. The device has to be connected and switched on to be listed; if it was not, open the Device Selector again from the Start menu once it is.</li>
   <li><b>Copy the exported folder</b> into Equalizer APO's config folder, normally <code>C:\Program Files\EqualizerAPO\config</code>. With version 1.4.2 that folder could be written without administrator permission.</li>
-  <li><b>Edit <code>config.txt</code></b> in that folder so that its only active line is the Include line the export window shows, for example <code>Include: LRS_listening_position\LRS_listening_position.txt</code>. Put a # in front of any other line. The change takes effect when the file is saved.</li>
+  <li><b>Edit <code>config.txt</code></b> in that folder and add the Include line the export window shows, for example <code>Include: LRS_listening_position\LRS_listening_position.txt</code>. Put a # in front of any other line that does something. The change takes effect when the file is saved.</li>
+  <li><b>A second playback device</b> gets its own pair: export it with that device under Device, copy its folder in as well, and add its Include line below the first. The Device line in each file keeps the two apart, so both lines stay active and nothing has to be switched when the output changes. Tried on 2026-12-23 with the receiver and a Bluetooth speaker: each got its own curves, and other devices were untouched.</li>
   <li><b>Compare by ear</b> with the <a href="#live-correction">Live correction</a> window, which switches the correction in and out while music plays.</li>
 </ol>
 <div class="tablewrap"><table>
@@ -1030,13 +1031,13 @@
 </ul>
 <h4 id="live-correction">Comparing by ear: the Live correction window</h4>
 <p>Once a correction is installed in Equalizer APO, <b>Tools &gt; Live correction...</b> (Ctrl+L) opens a small window with one large button. It switches the correction in and out while music plays, from any player or a browser, so that the two can be compared directly. The window is not tied to the front panel: it stays up when the front panel is minimised, and by default it stays on top of other windows.</p>
-<figure><img src="images/live_correction.png" alt="The Live correction window with the correction on, and bypassed"><figcaption>The Live correction window with the correction on (left) and bypassed (right). Bypassed, the sound is played at &minus;5.3 dB with no filter, which is as loud as the corrected sound.</figcaption></figure>
+<figure><img src="images/live_correction.png" alt="The Live correction window with the correction on, and bypassed"><figcaption>The Live correction window with the correction on (left) and bypassed (right). Bypassed, the sound is played at &minus;5.5 dB with no filter, which is as loud as this pair's corrected sound.</figcaption></figure>
 <div class="scroll"><table>
   <tr><th>Control</th><th>Function</th></tr>
   <tr><td>The large button</td><td>Shows the present state and switches to the other one. The space bar does the same while the window is active. Green <b>CORRECTION ON</b>: the correction is applied. Amber <b>BYPASSED</b>: no filter, loudness kept. Red <b>OFF</b>: nothing of the correction is left.</td></tr>
   <tr><td>Keep the loudness when the correction is out</td><td>Ticked, switching out goes to BYPASSED: the uncorrected sound is turned down to the loudness of the corrected sound, and the two differ in tone only. Unticked, switching out goes to OFF, and the uncorrected sound is louder by about the headroom. Keep it ticked for a comparison: a louder sound is easily taken for a better one.</td></tr>
   <tr><td>Keep this window on top</td><td>Keeps the switch in view over the player.</td></tr>
-  <tr><td>Installed in Equalizer APO</td><td>What <code>config.txt</code> brings in: the export's name, the two corrections it was made from, the playback device it is limited to, and the level in the present state.</td></tr>
+  <tr><td>Installed in Equalizer APO</td><td>What <code>config.txt</code> brings in. <b>Correction</b> lists every export it includes; the window starts on the one for the playback device Windows is using, and the button switches the one shown and leaves the others alone. Below it: the two corrections it was made from, the playback device it is limited to, and the level in the present state.</td></tr>
   <tr><td>The last line</td><td>When the switch was last used. In amber: a reason there is nothing to switch, or a note that <code>config.txt</code> holds other active lines, which act in every state.</td></tr>
 </table></div>
 <ul>
@@ -1254,7 +1255,21 @@
   <li><b>The level check had said 39.</b> Run just before at the same volume, it predicted "about 39 dB over noise" for a sweep; the sweep read 41.5.</li>
   <li><b>The volume to set is the speaker's own.</b> In exclusive mode the Windows volume slider for this speaker did nothing: see <a href="#level-check">Setting the volume</a>.</li>
   <li><b>What is measured is the speaker with its own processing.</b> A speaker of this kind shapes the sound itself and may limit it at high level. The response found here had the bass about 6 dB up below 200 Hz and the treble 5 dB up at 12 kHz, relative to the midrange. Whether that changes with volume has not been looked at.</li>
-  <li><b>One run.</b> It has not been repeated, and no correction has been designed from it.</li>
+  <li><b>Repeated.</b> A second sweep of the left channel half an hour later, with the microphone not moved, differed by 0.4 dB rms in shape and 0.1 dB in level between 200 Hz and 8 kHz, although the clock had run at quite another rate (&minus;95 against &minus;184 ppm).</li>
+  <li><b>Left and right are different.</b> This speaker is one box, but its two channels have their own drivers: at the microphone their responses differ by 2.4 dB rms, by 7 dB near 1.2 kHz. Each needs its own correction; either one applied to both channels leaves the other channel worse than it was.</li>
+</ul>
+<h4>A correction for it, measured</h4>
+<p>Left and right were swept at the listening position, about a metre in front, and corrected with the settings used for the LRS+ (200 Hz to 8 kHz, boost limited to 6 dB). The pair was installed in Equalizer APO and both channels swept again through the Windows mixer.</p>
+<div class="scroll"><table>
+  <tr><th>Flatness, 200 Hz to 8 kHz</th><th>Left</th><th>Right</th></tr>
+  <tr><td>Uncorrected</td><td>2.0 dB rms</td><td>2.3 dB rms</td></tr>
+  <tr><td>Predicted</td><td>0.4 dB rms</td><td>0.4 dB rms</td></tr>
+  <tr><td>Measured through Equalizer APO</td><td>0.4 dB rms</td><td>0.4 dB rms</td></tr>
+</table></div>
+<ul>
+  <li><b>Equalizer APO works over Bluetooth</b> with this speaker (version 1.4.2).</li>
+  <li><b>It holds for that seat.</b> With left and right a hand's width apart in one box, much of what is corrected is how their sound combines with reflections at one point. Moving the speaker or the seat undoes some of it.</li>
+  <li><b>Not tried:</b> another volume setting. A speaker with its own processing may respond differently when played loud.</li>
 </ul>
 
 <h3 id="sweep-vs-music">Sweep or music: which to design a correction from</h3>

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .apo_live import ABSENT, BYPASS, OFF, ON, LiveState, find_config_dir, read_state, set_state
+from .apo_live import ABSENT, BYPASS, OFF, ON, LiveState, find_config_dir, for_device, read_all, read_state, set_state
 from .batch import load_settings, save_settings
 from .ui_common import BAD, DIM, GOOD, WARN
 
@@ -28,18 +28,35 @@ _LOOK = {
 }
 
 
+def default_output_name() -> str:
+    """The playback device Windows is using now, as Windows names it. Empty if it cannot be told."""
+    try:
+        import sounddevice as sd
+
+        for api in sd.query_hostapis():
+            if "WASAPI" in api["name"] and api["default_output_device"] >= 0:
+                return sd.query_devices(api["default_output_device"])["name"]
+    except Exception:
+        pass
+    return ""
+
+
 class LiveCorrectionWindow(QtWidgets.QDialog):
     """Has no parent window on purpose: a window owned by the front panel would be hidden with it
     when the front panel is minimised, and this one is meant to sit over a player or a browser."""
 
-    def __init__(self, settings_path: Path | None = None, config_dir: Path | None = None):
+    def __init__(self, settings_path: Path | None = None, config_dir: Path | None = None, output_name: str | None = None):
         super().__init__(None)
         self.setWindowTitle("Live correction")
         self.setWindowFlag(QtCore.Qt.WindowContextHelpButtonHint, False)
         self.settings_path = settings_path
         self.config_dir = config_dir if config_dir is not None else find_config_dir()
         mine = load_settings(settings_path).get("live", {})
-        self.state: LiveState = read_state(self.config_dir)
+        # With a correction for each of several devices, start on the one for the device in use.
+        every = read_all(self.config_dir)
+        here = for_device(every, default_output_name() if output_name is None else output_name) if len(every) > 1 else None
+        self.stem: str | None = here.stem if here else None
+        self.state: LiveState = read_state(self.config_dir, self.stem)
         self._switched = ""
 
         lay = QtWidgets.QVBoxLayout(self)
@@ -73,10 +90,17 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
                                             ("device", "Playback device"), ("level", "Level"))):
             lab = QtWidgets.QLabel(title)
             lab.setStyleSheet(f"color: {DIM};")
-            v = QtWidgets.QLabel("")
-            v.setObjectName("value")
-            v.setWordWrap(True)
-            v.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+            if key == "name":
+                v = QtWidgets.QComboBox()
+                v.setFocusPolicy(QtCore.Qt.NoFocus)  # Space is the switch, wherever the focus is
+                v.setToolTip("The corrections config.txt brings in, one for each playback device.\n"
+                             "The button switches the one chosen here and leaves the others as they are.")
+                v.activated.connect(self._chosen)
+            else:
+                v = QtWidgets.QLabel("")
+                v.setObjectName("value")
+                v.setWordWrap(True)
+                v.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
             grid.addWidget(lab, row, 0)
             grid.addWidget(v, row, 1)
             self.val[key] = v
@@ -113,10 +137,20 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
         super().hideEvent(event)
 
     def refresh(self):
-        new = read_state(self.config_dir)
-        if new != self.state:
+        stems = [st.stem for st in read_all(self.config_dir)]
+        if self.stem is not None and self.stem not in stems:
+            self.stem = None  # taken out of config.txt since
+        new = read_state(self.config_dir, self.stem)
+        shown = [self.val["name"].itemText(i) for i in range(self.val["name"].count())]
+        if new != self.state or stems != shown:
             self.state = new
             self._show_state()
+
+    def _chosen(self, _index: int):
+        self.stem = self.val["name"].currentText() or None
+        self.state = read_state(self.config_dir, self.stem)
+        self._switched = ""
+        self._show_state()
 
     def out_state(self) -> str:
         """The state the correction goes to when it is switched out."""
@@ -129,9 +163,9 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
 
     def switch_to(self, state: str):
         try:
-            self.state = set_state(self.config_dir, state)
+            self.state = set_state(self.config_dir, state, self.state.stem)
         except (OSError, ValueError) as err:
-            self.state = read_state(self.config_dir)
+            self.state = read_state(self.config_dir, self.stem)
             self._show_state()
             self._status(f"Could not switch: {err}", BAD)
             return
@@ -154,7 +188,13 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
         self.btn.setStyleSheet(_BUTTON.format(fill=fill, edge=edge, text=colour))
         present = st.state != ABSENT
         self.chk_level.setEnabled(present)
-        self.val["name"].setText(st.stem if present else "none")
+        names = self.val["name"]
+        names.clear()
+        names.addItems([s.stem for s in read_all(self.config_dir)])
+        names.setCurrentText(st.stem)
+        names.setEnabled(names.count() > 1)
+        if present:
+            self.stem = st.stem  # stay with it: switching it off must not move the window to another
         self.val["left"].setText(st.left or "-")
         self.val["right"].setText(st.right or "-")
         self.val["device"].setText((st.device or "every device Equalizer APO is on") if present else "-")

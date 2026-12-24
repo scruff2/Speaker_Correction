@@ -183,10 +183,12 @@ To use it
    asked. The device must be connected and switched on to be listed.
 2. Copy this whole folder into Equalizer APO's config folder, normally
    C:\\Program Files\\EqualizerAPO\\config
-3. Open config.txt in that folder and make its only active lines
+3. Open config.txt in that folder and add the line
        Include: {stem}\\{stem}.txt
-   Put a # in front of any other line to switch it off. The change takes
-   effect as soon as the file is saved.
+   Put a # in front of any other line that does something, to switch it off.
+   The exception: an Include line for another correction made this way stays,
+   if both have a Device line and the devices are different. The change
+   takes effect as soon as the file is saved.
 4. Play something. To hear the difference, open Tools > Live correction in
    speakercal: its button switches the correction in and out while music
    plays. By hand: put a # in front of the Include line, save, then take it

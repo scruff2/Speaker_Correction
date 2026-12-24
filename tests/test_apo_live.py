@@ -3,7 +3,8 @@ import numpy as np
 import pytest
 
 from speakercal.apo import export_apo
-from speakercal.apo_live import (ABSENT, BYPASS, OFF, ON, average_loudness_change_db, bypass_text, read_state, set_state)
+from speakercal.apo_live import (ABSENT, BYPASS, OFF, ON, average_loudness_change_db, bypass_text, for_device, read_all,
+                                 read_state, set_state)
 from speakercal.correct import design_correction
 
 BAND = (200.0, 8000.0)
@@ -120,3 +121,40 @@ def test_an_active_line_wins_over_a_commented_one_and_other_text_survives(tmp_pa
 
 def test_loudness_change_of_a_file_without_curves_is_zero():
     assert average_loudness_change_db("Preamp: -6 dB\nConvolution: x.wav\n") == 0.0
+
+
+def test_a_correction_for_each_of_two_devices_is_switched_on_its_own(tmp_path):
+    """A receiver and a Bluetooth speaker each have their own correction, kept apart by their Device lines."""
+    cfg, left, right = installed(tmp_path, after="")
+    jbl = export_apo(right, left, cfg, "JBL seat", device="JBL PartyBox Club 120 Speakers", rates=(48000,))
+    config = cfg / "config.txt"
+    config.write_bytes(config.read_bytes() + (jbl["include"] + "\r\n").encode("ascii"))
+    original = config.read_bytes()
+    both = read_all(cfg)
+    assert [(s.stem, s.state) for s in both] == [("my_room", ON), ("JBL_seat", ON)]
+    assert [s.other_active for s in both] == [0, 0]  # neither acts on the other's device
+
+    # Switching one leaves the other's line alone, in every state.
+    for state in (BYPASS, OFF, ON):
+        assert set_state(cfg, state, "JBL_seat").state == state
+        assert [(s.stem, s.state) for s in read_all(cfg)] == [("my_room", ON), ("JBL_seat", state)]
+    assert config.read_bytes() == original
+    st = set_state(cfg, BYPASS, "JBL_seat")
+    assert "Device: JBL PartyBox Club 120 Speakers" in st.bypass_file.read_text(encoding="ascii")
+    set_state(cfg, OFF, "JBL_seat")
+    assert read_state(cfg, "JBL_seat").state == OFF  # asked for by name it is still the one that comes back
+    assert read_state(cfg).stem == "my_room" and read_state(cfg, "gone").state == ABSENT
+    with pytest.raises(ValueError, match="does not include gone"):
+        set_state(cfg, ON, "gone")
+
+    # The one for a playback device, by the name Windows gives it.
+    every = read_all(cfg)
+    assert for_device(every, "Speakers (JBL PartyBox Club 120)").stem == "JBL_seat"
+    assert for_device(every, "Speakers (2- RR2160 MkII)").stem == "my_room"
+    assert for_device(every, "Speakers (Realtek(R) Audio)") is None and for_device(every, "") is None
+
+    # Two that can act on the same device do stack, and each says that something else is acting.
+    export_apo(left, right, cfg, "JBL seat", device="", rates=(48000,))
+    config.write_bytes(original)
+    assert [s.other_active for s in read_all(cfg)] == [1, 1]
+    assert for_device(read_all(cfg), "Speakers (Realtek(R) Audio)").stem == "JBL_seat"  # no Device line: every device

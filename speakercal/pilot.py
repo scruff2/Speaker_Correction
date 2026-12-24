@@ -41,6 +41,7 @@ BW_HZ = 150.0  # the pilot is followed in a band this wide either side of it
 LAG_S = 0.006  # a jump is looked for between points this far either side of each moment
 MIN_SNR_DB = 15.0  # below this over the noise at its frequency the pilot is not used
 RATE_HZ = 2000.0  # the demodulated pilot is kept at about this many points per second
+NOISE_BESIDE_HZ = 700.0  # where the noise is read when there is no quiet stretch to read it in
 SMOOTH_S = 0.25  # what changes more slowly than this is wander, and is followed
 MAX_ODD_JUMPS = 2  # more jumps than this that are not a whole sample: the pilot is not standing still
 MAX_SCATTER_CYCLES = 0.1  # nor if what is left after steps and wander scatters by more than this (8 us at 12 kHz)
@@ -51,7 +52,7 @@ MAX_LEVEL_SPAN_DB = 6.0  # nor if its level moves by more than this: the paths t
 class PilotTrack:
     hz: float
     found: bool = False
-    snr_db: float = float("nan")  # the pilot over the noise at its frequency before playback began
+    snr_db: float = float("nan")  # the pilot over the noise at its frequency before playback began (or beside it)
     level_dbfs: float = float("nan")  # the pilot in the recording
     # Each step: (time in the recording in seconds, samples). Samples are negative where the
     # recording lost samples and positive where it repeated them, as in the clock check.
@@ -129,7 +130,14 @@ def track_pilot(rec: np.ndarray, fs_rec: int, hz: float, span: tuple[float, floa
     # square: a click as the stream opens is not the noise the pilot has to stand clear of. (For
     # noise the rms of the magnitude is 1.2 times its median.)
     before = (t > 0.1) & (t < (span[0] - 0.15 if quiet_until is None else quiet_until))
-    noise = 1.2011 * float(np.median(mag[before])) if np.sum(before) > 50 else float("nan")
+    if np.sum(before) > 50:
+        noise = 1.2011 * float(np.median(mag[before]))
+    else:
+        # No such stretch: a Bluetooth link can skip ahead as it wakes, and the playback then seems
+        # to begin before the recording does. The noise beside the pilot, at frequencies nothing is
+        # playing on while the pilot is clear of the sweep, stands in for it.
+        beside = [np.abs(demodulate(rec, fs_rec, hz + df)[1])[clear] for df in (-NOISE_BESIDE_HZ, NOISE_BESIDE_HZ)]
+        noise = 1.2011 * float(np.median(np.concatenate(beside)))
     out.level_dbfs = float(20 * np.log10(max(level, 1e-12)))
     out.snr_db = float(20 * np.log10(level / noise)) if noise == noise and noise > 0 else float("inf")
     if out.snr_db < MIN_SNR_DB or level < 1e-7:

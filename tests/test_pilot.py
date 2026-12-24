@@ -235,6 +235,20 @@ def test_lead_in_gets_a_slow_starting_speaker_past_its_start():
     assert [x["samples"] for x in fixed.summary()["timing_steps"]] == [-1] and worst(fixed, rep) < 0.05
 
 
+def test_pilot_is_judged_even_when_no_quiet_was_recorded():
+    """A Bluetooth link that skips ahead as it wakes leaves nothing recorded before playback seems to begin.
+    The pilot then read "inf dB over noise" (2026-12-23); the noise beside it is used instead."""
+    rng = np.random.default_rng(2)
+    t = np.arange(6 * FS) / FS
+    rec = 1e-3 * np.sin(2 * np.pi * 12000.0 * t) * (t > 0.5) + rng.normal(0.0, 3e-5, len(t))
+    usual = track_pilot(rec, FS, 12000.0, (0.7, 5.9))
+    without = track_pilot(rec, FS, 12000.0, (0.7, 5.9), quiet_until=-0.6)
+    assert usual.found and without.found and np.isfinite(without.snr_db) and abs(without.snr_db - usual.snr_db) < 1.5
+    # So a pilot lost in the noise is still turned down, which "inf" would have let through.
+    weak = track_pilot(rng.normal(0.0, 3e-5, len(t)), FS, 12000.0, (0.7, 5.9), quiet_until=-0.6)
+    assert not weak.found
+
+
 def wandering(rec, wander_s):
     """The recording as a clock that runs late by wander_s(t) would have made it."""
     from speakercal.sync import sinc_interp
