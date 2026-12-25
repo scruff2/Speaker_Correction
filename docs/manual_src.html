@@ -1058,7 +1058,7 @@
 <h4>Choosing the settings</h4>
 <div class="scroll"><table>
   <tr><th>Setting</th><th>How to choose it</th></tr>
-  <tr><td>Band</td><td>Set it before pressing Design. The correction acts only inside it. Keep the low limit above the frequency where the speaker's output falls away, or the correction will spend its boost there.</td></tr>
+  <tr><td>Band</td><td>Set it before pressing Design. The correction acts only inside it. Keep the low limit above the frequency where the speaker's output falls away, or the correction will spend its boost there. Do not set it much higher than that either: a bass hump below the limit is left in place, and with everything above it made flat the sound can seem muffled.</td></tr>
   <tr><td>Max boost</td><td>Set it before pressing Design. Start at the default of 12 dB. If the corrected playback sounds strained, or Residual gets clearly worse, lower it to 6 dB and design again from an uncorrected run.</td></tr>
   <tr><td>Start at, Length</td><td>Design from at least 30 s of music that covers the whole band. A passage with little bass or little treble measures those regions poorly.</td></tr>
   <tr><td>Passes</td><td>1 is enough for designing and verifying a correction.</td></tr>
@@ -1181,7 +1181,7 @@
     <tr><td>Level</td><td>Level of the sweep, &minus;60 to &minus;20 dBFS.</td></tr>
     <tr><td>Treble relief</td><td>How much quieter the sweep is above 3 kHz, 0 to 12 dB. It fades in between 1.5 and 3 kHz.</td></tr>
     <tr><td>Gate</td><td>How much of the impulse response after the direct sound counts as the speaker alone, 0.5 to 50 ms. Shaded in yellow on the two upper plots.</td></tr>
-    <tr><td>Band</td><td>The range used for Explained and Flatness, and for a correction designed from the sweep.</td></tr>
+    <tr><td>Band</td><td>The range used for Explained, Flatness and Waveform match, and for a correction designed from the sweep. For a correction, set the low limit as low as the speaker plays well: see <a href="#waveform-band">The low limit of the Band</a>.</td></tr>
     <tr><td>Timing pilot</td><td>Ticked: a quiet steady tone, 12 kHz at &minus;40 dBFS, plays along with the markers and the sweep, so that single samples lost by the recording device can be found and undone. It is heard as a faint whistle. See <a href="#pilot">Lost samples and the timing pilot</a>. Ticked by default.</td></tr>
     <tr><td>Lead-in</td><td>Time before the first marker, 0.5 to 30 s. Half a second is enough for a wired device. Set 10 s for a Bluetooth speaker, with the Timing pilot ticked: see <a href="#bluetooth">Bluetooth speakers</a>.</td></tr>
     <tr><td>SINGLE, Simulated chain, Load capture...</td><td>As in the other modes. Captures are saved as <code>captures\sweep_....npz</code>.</td></tr>
@@ -1242,20 +1242,45 @@
   <tr><th></th><th>No correction</th><th>Level only</th><th>4 periods</th><th>16 periods</th><th>64 periods</th><th>Whole room</th></tr>
   <tr><td>Left, match</td><td>0.57</td><td>0.62 (measured 0.62)</td><td>0.86</td><td>0.88</td><td>0.94</td><td>0.99</td></tr>
   <tr><td>Right, match</td><td>0.55</td><td>0.60 (measured 0.60)</td><td>0.86</td><td>0.89</td><td>0.94</td><td>0.99</td></tr>
-  <tr><td>Delay of the filter</td><td></td><td>none</td><td>20 ms</td><td>80 ms</td><td>250 ms</td><td>250 ms</td></tr>
+  <tr><td>Delay of the filter, from 200 Hz</td><td></td><td>none</td><td>20 ms</td><td>80 ms</td><td>250 ms</td><td>250 ms</td></tr>
 </table></div>
 <ul>
   <li><b>Start with 4 periods.</b> Most of the gain is there already, and it comes mostly from the speaker, which goes wherever the microphone goes.</li>
   <li><b>A long window is right at one spot only.</b> A reflection reaches a point a few centimetres away at another moment, and there the filter adds an echo where it should remove one. Part of that echo comes ahead of the sound, where the ear notices it most. With the whole room taken in, expect a near-perfect match at the microphone and possibly a worse sound at your ears. How far from the microphone each window still helps has not been measured.</li>
-  <li><b>It delays the sound.</b> The filter has to wait for the frequencies that arrive last. That does not matter for music. For films, lips run ahead of the sound by the delay in the table, which becomes noticeable somewhere around 50 ms. Corrected copies of songs have the delay taken off again.</li>
+  <li><b>It delays the sound.</b> The filter has to wait for the frequencies that arrive last. That does not matter for music. It grows with the window and with a lower limit of the Band (table below). For films, lips run ahead of the sound by the filter's delay, which becomes noticeable somewhere around 50 ms. Corrected copies of songs have the delay taken off again.</li>
   <li><b>Use the same window for both speakers.</b> The Correct songs window warns if they differ. A pair with different delays is lined up on export, so neither speaker plays late.</li>
   <li><b>Test it on another sweep.</b> Every sweep holds a little noise and chance detail, and a long window corrects those too, so the prediction on the sweep it was designed from reads too well. Make two sweeps, design from one, then load the other and read With the correction. On the left LRS+, two sweeps 7 minutes apart gave 0.99 both ways with the whole room taken in. On a Bluetooth speaker two sweeps half an hour apart gave 0.97 on the same sweep and only 0.56 on the other, while 4 periods gave 0.64 on both.</li>
   <li><b>To measure the result,</b> export the pair to Equalizer APO, untick WASAPI exclusive, run a sweep and read With the room.</li>
   <li><b>The boost limit</b> applies at each frequency. Cutting the filter to a finite length can carry narrow peaks past it, by up to about 1 dB for the short windows and 2.5 dB for the whole room. The headroom in the export allows for the true peak.</li>
-  <li><b>Checked through a speaker,</b> 2026-12-25: a 4-period pair for a JBL PartyBox Club 120 over Bluetooth, installed in Equalizer APO and swept with the UMIK-1. The match with the room was 0.21 (left) and 0.24 (right) uncorrected, predicted 0.48 and 0.55, and measured 0.48 and 0.55. Inside a 5 ms gate it went from 0.39 and 0.36 to 0.85 and 0.89. Flatness measured 0.5 and 1.1 dB rms, as predicted. The figures with the room stay low because this room's reflections were strong at the microphone, and 4 periods leave most of them alone.</li>
   <li><b>Outside the Band</b> the level is left alone. The timing correction is held at its value at the edge.</li>
   <li><b>An inverted speaker</b> is marked "inverted" beside the match, when the match is above 0.5; below that the sign means nothing. A timing correction turns it the right way up.</li>
   <li><b>Only sweeps can be used.</b> A music run does not give the impulse response this works from.</li>
+</ul>
+
+<h4 id="waveform-band">The low limit of the Band</h4>
+<p>Set it as low as the speaker plays well: about 50 Hz for the JBL PartyBox below. A correction that stops at 200 Hz leaves the bass as it was. On the JBL that was a hump of 5 to 6 dB (left) and 4 to 5 dB (right) at 63 to 80 Hz, under a midrange and treble that were now flat, and the corrected sound was heard as a bit muffled. Designed from 50 Hz, the hump comes down with the rest. Do not go below the frequency where the output falls away, or the correction spends its boost there.</p>
+<p>A lower limit makes the delay longer, because the window is counted in periods and those are longer in the bass:</p>
+<div class="tablewrap"><table>
+  <tr><th>Delay of the filter</th><th>4 periods</th><th>8 periods</th><th>16 periods</th><th>32 periods</th><th>64 periods</th><th>Whole room</th></tr>
+  <tr><td>Band from 200 Hz</td><td>20 ms</td><td>40 ms</td><td>80 ms</td><td>160 ms</td><td>250 ms</td><td>250 ms</td></tr>
+  <tr><td>Band from 50 Hz</td><td>80 ms</td><td>160 ms</td><td>250 ms</td><td>250 ms</td><td>250 ms</td><td>250 ms</td></tr>
+</table></div>
+
+<h4 id="waveform-measured">Measured through a speaker</h4>
+<p>On 2026-12-25, 4-period pairs for a JBL PartyBox Club 120 over Bluetooth were installed in Equalizer APO and swept with the UMIK-1, at two positions. The second was much closer, about 5 feet (1.5 m) from the box. Figures are left / right.</p>
+<div class="tablewrap"><table>
+  <tr><th></th><th>No correction</th><th>Predicted</th><th>Measured</th></tr>
+  <tr><td>First position, corrected from 200 Hz: match, 200 to 8000 Hz</td><td>0.21 / 0.24</td><td>0.48 / 0.55</td><td>0.48 / 0.55</td></tr>
+  <tr><td>First position: match inside a 5 ms gate</td><td>0.39 / 0.36</td><td></td><td>0.85 / 0.89</td></tr>
+  <tr><td>Closer, corrected from 50 Hz: match, 200 to 8000 Hz</td><td>0.30 / 0.29</td><td>0.58 / 0.58</td><td>0.58 / 0.58</td></tr>
+  <tr><td>Closer: match, 50 to 8000 Hz</td><td>0.23 / 0.27</td><td>0.64 / 0.64</td><td>0.65 / 0.65</td></tr>
+  <tr><td>Closer: match inside a 5 ms gate, 200 to 8000 Hz</td><td>0.42 / 0.42</td><td></td><td>0.88 / 0.87</td></tr>
+  <tr><td>Closer: flatness, 50 to 8000 Hz, dB rms</td><td>3.4 / 3.2</td><td>0.6 / 0.9</td><td>0.9 / 1.0</td></tr>
+</table></div>
+<ul>
+  <li><b>What is left is mostly the room.</b> Inside the gate the match is close to 0.9. With the room it stays lower, because 4 periods leave most of the reflections alone.</li>
+  <li><b>Sitting closer helps.</b> It made the first 5 ms about 2 dB stronger against everything after it. Unlike a longer window, it does not depend on hitting one exact spot.</li>
+  <li><b>Measure again after moving anything.</b> At the closer position the pair made for the first one would have left 3.1 / 3.0 dB rms of unevenness, hardly better than no correction (calculated, 50 to 8000 Hz). The new pair brought it to 0.9 / 1.0.</li>
 </ul>
 
 <h3 id="pilot">Lost samples and the timing pilot</h3>
