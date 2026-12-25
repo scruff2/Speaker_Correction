@@ -13,7 +13,8 @@ This module finds that line and rewrites it, and nothing else in the file:
           a level. The level is the correction's headroom plus the average
           change in loudness the correction makes, so that switching compares
           the sound and not the volume. A louder sound is easily taken for a
-          better one;
+          better one. A correction that delays the sound has its delay kept
+          too, so that the music does not jump;
 * off     the line is commented out. Nothing of the correction is left, and
           the sound is louder by the headroom.
 
@@ -28,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .apo import device_pattern, graphic_eq_gain
+from .apo import DELAY_MARK, device_pattern, graphic_eq_gain
 
 ON, BYPASS, OFF, ABSENT = "on", "bypass", "off", "absent"
 MAIN_MARK = "# Speaker correction for Equalizer APO"
@@ -62,6 +63,7 @@ class LiveState:
     device: str = ""  # its Device line, if it has one
     headroom_db: float = 0.0  # its Preamp, a negative number
     loudness_db: float = 0.0  # average change in loudness the correction makes, both speakers
+    delay_ms: float = 0.0  # how much later the correction makes everything play
     left: str = ""
     right: str = ""
     other_active: int = 0  # other lines in config.txt that do something; they act in every state
@@ -130,7 +132,7 @@ def average_loudness_change_db(main_text: str) -> float:
 def _describe_main(path: Path) -> dict:
     """What the Live window shows about an installed correction, read from its own file."""
     text = path.read_text(encoding="utf-8", errors="replace")
-    out = {"device": "", "headroom_db": 0.0, "left": "", "right": "", "loudness_db": average_loudness_change_db(text)}
+    out = {"device": "", "headroom_db": 0.0, "delay_ms": 0.0, "left": "", "right": "", "loudness_db": average_loudness_change_db(text)}
     for raw in text.splitlines():
         ln = raw.strip()
         low = ln.lower()
@@ -138,6 +140,9 @@ def _describe_main(path: Path) -> dict:
             out["left"] = ln.split(":", 1)[1].split("[")[0].strip()
         elif low.startswith("# right speaker:"):
             out["right"] = ln.split(":", 1)[1].split("[")[0].strip()
+        elif ln.startswith(DELAY_MARK):
+            m = re.search(r"\d+(?:\.\d+)?", ln[len(DELAY_MARK):])
+            out["delay_ms"] = float(m.group(0)) if m else 0.0
         elif low.startswith("device:") and not out["device"] and ln.split(":", 1)[1].strip().lower() != "all":
             out["device"] = ln.split(":", 1)[1].strip()
         elif low.startswith("preamp:"):
@@ -235,6 +240,9 @@ def bypass_text(st: LiveState) -> str:
     if st.device:
         lines.append(f"Device: {st.device}")
     lines += ["Channel: all", f"Preamp: {st.bypass_db:.1f} dB"]
+    if st.delay_ms > 0:
+        lines += ["# The correction delays the sound by this much; so does the bypass, or the music would jump.",
+                  f"Delay: {st.delay_ms:g} ms"]
     if st.device:
         lines.append("Device: all")
     return "\n".join(lines) + "\n"

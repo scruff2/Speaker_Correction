@@ -472,8 +472,12 @@ class MusicPanel:
             self.lbl_corr.setText("none: run, then design")
         else:
             self.lbl_corr.setText(f"{c.label + ': ' if c.label else ''}{c.name}\n{c.band[0]:.0f} - {c.band[1]:.0f} Hz, "
-                                  f"+{c.max_boost_db:.0f} / -{c.max_cut_db:.0f} dB")
+                                  f"+{c.max_boost_db:.0f} / -{c.max_cut_db:.0f} dB"
+                                  + (f", timing {c.timing.name}" if c.timing is not None else ""))
         self._draw_response()
+        sweep = getattr(self.win, "sweep", None)  # not there yet while the window is being built
+        if sweep is not None and sweep.report is not None:
+            sweep.correction_changed()
         if self.viewer is not None and self.viewer.isVisible():
             rep = self.report
             self.viewer.refresh(c, rep.correction if rep is not None else None)

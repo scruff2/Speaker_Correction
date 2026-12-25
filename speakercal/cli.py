@@ -259,17 +259,42 @@ def cmd_music(args) -> int:
 
 
 def cmd_correct(args) -> int:
-    """Design a correction from a saved music capture and, optionally, write a corrected copy of a song."""
-    from .correct import design_correction, export_corrected_wav, flatness_db
+    """Design a correction from a saved music or sweep capture and, optionally, write a corrected copy of a song."""
+    from .correct import design_correction, design_timing_correction, export_corrected_wav, flatness_db, predict_match
     from .mic_cal import mic_title
     from .music import load_music_capture
+    from .sweep import load_sweep_capture
+    from .waveform import WHOLE_ROOM
+
+    def is_sweep(path: Path) -> bool:
+        with np.load(path, allow_pickle=False) as d:
+            return "sweep_spec" in d.files
 
     band = (args.band[0], args.band[1])
+    sweep = is_sweep(args.capture)
+    if (args.timing or args.check) and not sweep:
+        print("--timing and --check need a sweep capture: a music run does not hold the impulse response they work from")
+        return 2
+    if args.check and not is_sweep(args.check):
+        print(f"{args.check.name} is not a sweep capture")
+        return 2
+    periods = None
+    if args.timing:
+        try:
+            periods = WHOLE_ROOM if args.timing.lower() == "room" else float(args.timing)
+        except ValueError:
+            periods = float("nan")
+        if args.timing.lower() != "room" and not 1.0 <= periods <= 1000.0:
+            print("--timing takes a number of periods (1 or more), or: room")
+            return 2
     print(f"Analysing {args.capture.name} ...")
-    rep = load_music_capture(args.capture, band)
-    corr = design_correction(rep.f, rep.h, band, max_boost_db=args.max_boost, max_cut_db=args.max_cut,
-                             fraction=args.smooth, source=args.capture.name,
-                             label=args.label or rep.info.get("channel", ""), mic=mic_title(rep.info))
+    rep = load_sweep_capture(args.capture, band=band) if sweep else load_music_capture(args.capture, band)
+    about = dict(max_boost_db=args.max_boost, max_cut_db=args.max_cut, fraction=args.smooth, source=args.capture.name,
+                 label=args.label or rep.info.get("channel", ""), mic=mic_title(rep.info))
+    if periods is None:
+        corr = design_correction(rep.f, rep.h_room if sweep else rep.h, band, **about)
+    else:
+        corr = design_timing_correction(rep.ir_full, rep.i0, rep.fs, periods, band, **about)
     path = corr.save(CAPTURE_DIR.parent / "corrections")
     inb = (corr.f >= band[0]) & (corr.f <= band[1])
     rows = [
@@ -280,6 +305,15 @@ def cmd_correct(args) -> int:
                                f"(limits +{corr.max_boost_db:.0f} / -{corr.max_cut_db:.0f})"),
         ("Saved correction", str(path)),
     ]
+    if corr.timing is not None:
+        rows.insert(1, ("Timing", f"window {corr.timing.name}; delays the sound by {1e3 * corr.delay_s:.0f} ms"))
+    if sweep:
+        after = predict_match(corr, rep.ir_full, rep.i0, rep.fs, band)
+        rows.insert(-1, ("Waveform match", f"{rep.match.correlation:.3f} measured, {after.correlation:.3f} predicted (same sweep)"))
+    if args.check:
+        other = load_sweep_capture(args.check, band=band)
+        after = predict_match(corr, other.ir_full, other.i0, other.fs, band)
+        rows.insert(-1, (f"On {args.check.stem}", f"{other.match.correlation:.3f} measured, {after.correlation:.3f} predicted"))
     if args.song:
         out = args.out or (CAPTURE_DIR.parent / "corrected" / f"{args.song.stem} (corrected).wav")
         if Path(out).resolve() == args.song.resolve():
@@ -360,6 +394,9 @@ def cmd_sweep(args) -> int:
         ("Direct sound over noise", f"{s['snr_db']:.1f} dB"),
         ("Recording peak", f"{s['rec_peak_dbfs']:.1f} dBFS" + ("  CLIPPED" if s["clipped"] else "")),
         ("Flatness in band, with room", f"{s['flatness_db']:.1f} dB rms ({s['band_hz'][0]:.0f} to {s['band_hz'][1]:.0f} Hz)"),
+        ("Waveform match, with room", f"{s['waveform_match']:.3f} ({s['waveform_residual_db']:.1f} dB left over)"
+                                      + ("  INVERTED" if s["waveform_inverted"] else "")),
+        ("Waveform match, inside the gate", f"{s['waveform_match_gated']:.3f}"),
         ("Gate / speaker alone valid from", f"{s['gate_ms']:.1f} ms / {s['valid_from_hz']:.0f} Hz"),
         ("2nd harmonic at 1 kHz", pc(s["hd2_1k_db"])),
         ("3rd harmonic at 1 kHz", pc(s["hd3_1k_db"])),
@@ -430,6 +467,7 @@ def cmd_apo(args) -> int:
         ("Folder", str(info["folder"])),
         ("Exact filter at", ", ".join(f"{fs} Hz" for fs in info["rates"]) or "no rate: graphic equaliser only"),
         ("Headroom", f"{info['preamp_db']:.1f} dB"),
+        ("Delay", f"{info['delay_ms']:.0f} ms" if info["delay_ms"] > 0 else "none"),
         ("Device line", info["device"] or "none: every device Equalizer APO is installed on"),
         ("Line for config.txt", info["include"]),
     ]
@@ -502,8 +540,12 @@ def main(argv=None) -> int:
     m.add_argument("--ppm", type=float, default=35.0)
     m.set_defaults(func=cmd_music)
 
-    c = sub.add_parser("correct", help="design a correction from a music capture; optionally write a corrected song")
-    c.add_argument("--capture", type=Path, required=True, help="music capture (.npz) to design from")
+    c = sub.add_parser("correct", help="design a correction from a music or sweep capture; optionally write a corrected song")
+    c.add_argument("--capture", type=Path, required=True, help="music or sweep capture (.npz) to design from")
+    c.add_argument("--timing", metavar="PERIODS",
+                   help="sweep captures: correct timing as well as level, with a window of this many periods (4 is mostly the "
+                        "speaker, more takes in the room), or: room")
+    c.add_argument("--check", type=Path, help="another sweep of the same speaker, to test the correction's waveform match on")
     c.add_argument("--song", type=Path, help="WAV file to write a corrected copy of")
     c.add_argument("--out", type=Path, help="where to write it (default: corrected\\<name> (corrected).wav)")
     c.add_argument("--band", type=float, nargs=2, default=[200.0, 8000.0], metavar=("LO", "HI"),

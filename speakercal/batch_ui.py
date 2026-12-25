@@ -242,7 +242,15 @@ class CorrectSongsDialog(QtWidgets.QDialog):
             return "Choose a correction for each speaker.", WARN
         if same_correction(left, right):
             return "Both speakers have the same correction. That is right only if one measurement stands for both.", WARN
+        kinds = [c.timing.name if c.timing is not None else None for c in (left, right)]
+        if kinds[0] != kinds[1]:
+            says = [f"timing {k}" if k else "level only" for k in kinds]
+            return (f"The two correct different things (left: {says[0]}, right: {says[1]}). The speakers will not sound "
+                    "alike. Design both with the same Timing window."), WARN
         lines = []
+        if kinds[0]:
+            lines.append(f"Level and timing, window {kinds[0]}. In Equalizer APO it plays "
+                         f"{1e3 * max(left.delay_s, right.delay_s):.0f} ms late; song copies are not delayed.")
         for side, c in (("Left", left), ("Right", right)):
             inb = (c.f >= c.band[0]) & (c.f <= c.band[1])
             lines.append(f"{side}: {c.band[0]:.0f} Hz to {fmt_freq(c.band[1])}, "

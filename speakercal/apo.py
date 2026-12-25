@@ -20,7 +20,7 @@ stereo file to the selected channels in order; GraphicEQ interpolates the
 gains linearly on a logarithmic frequency scale and is flat outside its
 points; `If: sampleRate == N` selects by the device's rate; Channel selects
 the channels the following filters act on; a Device line limits what follows
-to matching devices. Lines it does not understand are ignored without a
+to matching devices; Delay holds the selected channels back. Lines it does not understand are ignored without a
 message, so the files are kept to plain ASCII.
 """
 from __future__ import annotations
@@ -37,6 +37,7 @@ from .correct import Correction
 RATES = (44100, 48000, 88200, 96000)
 EQ_PER_OCTAVE = 24
 EQ_LO, EQ_HI = 20.0, 20000.0
+DELAY_MARK = "# It corrects timing as well as level, and delays the sound by"  # apo_live.py reads the figure after this
 
 
 def safe_name(name: str) -> str:
@@ -98,13 +99,25 @@ def graphic_eq_gain(line: str, freqs: np.ndarray) -> np.ndarray:
 
 def headroom_db(left: Correction, right: Correction) -> float:
     """How far everything must be turned down so that the largest boost cannot overload: a whole half decibel."""
-    boost = max(float(np.max(left.gain_db)), float(np.max(right.gain_db)), 0.0)
+    boost = max(left.peak_gain_db, right.peak_gain_db, 0.0)
     return float(np.ceil(boost * 2.0 - 1e-9) / 2.0)
 
 
 def impulse_pair(left: Correction, right: Correction, fs: int) -> np.ndarray:
-    """The two correction filters at one sample rate, as the columns of a stereo impulse response."""
-    return np.stack([left.fir(fs), right.fir(fs)], axis=1).astype(np.float32)
+    """The two correction filters at one sample rate, as the columns of a stereo impulse response.
+
+    Filters that delay the sound by different amounts are lined up, by
+    holding the quicker one back: a pair must not play one speaker late.
+    """
+    late = pair_delay_s(left, right)
+    cols = [np.concatenate([np.zeros(int(round((late - c.delay_s) * fs))), c.fir(fs)]) for c in (left, right)]
+    n = max(len(h) for h in cols)
+    return np.stack([np.pad(h, (0, n - len(h))) for h in cols], axis=1).astype(np.float32)
+
+
+def pair_delay_s(left: Correction, right: Correction) -> float:
+    """How much later everything plays through the pair."""
+    return max(left.delay_s, right.delay_s)
 
 
 def _header(title: str, left: Correction, right: Correction) -> list[str]:
@@ -114,6 +127,7 @@ def _header(title: str, left: Correction, right: Correction) -> list[str]:
         f"# Left speaker:  {left.title}  [{left.name}]",
         f"# Right speaker: {right.title}  [{right.name}]",
         "# Measured at one microphone position: measure again if the speakers or the seat move.",
+        *([f"{DELAY_MARK} {1e3 * pair_delay_s(left, right):.0f} ms"] if pair_delay_s(left, right) > 0 else []),
         "#",
     ]
 
@@ -135,7 +149,8 @@ def config_text(stem: str, left: Correction, right: Correction, rates=RATES, dev
         lines.append("Channel: L R")
         for k, fs in enumerate(rates):
             lines += [f"{'If' if k == 0 else 'ElseIf'}: sampleRate == {int(fs)}", f"    Convolution: {stem}_{int(fs)}.wav"]
-        lines += ["Else:", "    # Another sample rate: the same curves as a graphic equaliser."]
+        lines += ["Else:", "    # Another sample rate: the same curves as a graphic equaliser."
+                  + (" Level only, no timing." if pair_delay_s(left, right) > 0 else "")]
         lines += ["    " + ln for ln in geq]
         lines.append("EndIf:")
     else:
@@ -158,6 +173,14 @@ def graphic_eq_text(left: Correction, right: Correction, device: str = "", pream
     return "\n".join(lines) + "\n"
 
 
+def _delay_note(left: Correction, right: Correction) -> str:
+    ms = 1e3 * pair_delay_s(left, right)
+    if ms <= 0:
+        return "none"
+    return (f"{ms:.0f} ms. This pair corrects timing as well as level, and has to wait for the late frequencies."
+            + (" In films, lips will be ahead of the sound." if ms > 45 else ""))
+
+
 def readme_text(stem: str, left: Correction, right: Correction, rates, device: str, preamp: float) -> str:
     rate_list = ", ".join(f"{fs / 1000:g} kHz" for fs in rates) or "none"
     return f"""Speaker correction for Equalizer APO
@@ -167,6 +190,7 @@ Left speaker:   {left.title}
 Right speaker:  {right.title}
 Device line:    {device.strip() or "none (applies to every device Equalizer APO is installed on)"}
 Headroom:       -{preamp:.1f} dB
+Delay:          {_delay_note(left, right)}
 Exact filter at: {rate_list}; the graphic equaliser version at any other rate
 
 What is in this folder
@@ -245,4 +269,4 @@ def export_apo(left: Correction, right: Correction, out_dir: Path, name: str, de
     readme = folder / "README.txt"
     readme.write_text(readme_text(stem, left, right, rates, device, pre), encoding="ascii", errors="replace", newline="\r\n")
     return {"folder": folder, "stem": stem, "config": main, "graphic_eq": geq, "readme": readme, "impulses": files,
-            "preamp_db": -pre, "rates": rates, "device": device.strip(), "include": f"Include: {stem}\\{stem}.txt"}
+            "preamp_db": -pre, "delay_ms": 1e3 * pair_delay_s(left, right), "rates": rates, "device": device.strip(), "include": f"Include: {stem}\\{stem}.txt"}

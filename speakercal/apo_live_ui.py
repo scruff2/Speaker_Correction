@@ -209,6 +209,8 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
         level = {ON: f"{st.headroom_db:+.1f} dB headroom, then the correction",
                  BYPASS: f"{st.bypass_db:+.1f} dB, no filter (same loudness)",
                  OFF: f"0 dB, no filter ({-st.bypass_db:.1f} dB louder)"}[st.state]
+        if st.delay_ms > 0:
+            level += f"; plays {st.delay_ms:.0f} ms late" if st.state != OFF else f"; {st.delay_ms:.0f} ms sooner than when on"
         self.val["level"].setText(level)
         self.lbl_note.setText(
             "Acts on whatever plays through the Windows mixer: streaming, browsers, most players. A player in "

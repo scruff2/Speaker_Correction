@@ -19,12 +19,13 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
-from .correct import design_correction
+from .correct import design_correction, design_timing_correction, predict_match
 from .mic_cal import INFO_KEY, mic_title
 from .sweep import (
     DEFAULT_PILOT_DBFS, DEFAULT_PILOT_HZ, DEFAULT_SWEEP_DBFS, MAX_SWEEP_DBFS, ROOM_MS, SweepReport, SweepSpec, analyze_sweep,
     build_sweep_schedule, load_sweep_capture, regate, save_sweep_capture,
 )
+from .waveform import PERIODS, WHOLE_ROOM, window_name
 from .ui_common import BAD, CAPTURE_DIR, CH1, CH2, DIM, GOOD, RES, WARN, mic_readout, set_log_freq_ticks
 
 CORRECTION_DIR = CAPTURE_DIR.parent / "corrections"
@@ -110,7 +111,8 @@ class SweepPanel:
         corr = QtWidgets.QGroupBox("Correction")
         cv = QtWidgets.QVBoxLayout(corr)
         self.btn_design = QtWidgets.QPushButton("Design from this sweep")
-        self.btn_design.setToolTip("Design the equaliser that flattens the response with the room, inside the Band.\n"
+        self.btn_design.setToolTip("Design the filter that corrects the response with the room, inside the Band:\n"
+                                   "its level, or level and timing, as set by Timing window.\n"
                                    "It becomes the correction in hand for Music run mode.")
         self.sp_boost = QtWidgets.QDoubleSpinBox(minimum=0, maximum=24, value=6, decimals=0, prefix="+", suffix=" dB")
         self.sp_boost.setToolTip("Largest boost the correction may apply. Cut is limited to 24 dB.")
@@ -118,6 +120,21 @@ class SweepPanel:
         row.addWidget(self.btn_design, 1)
         row.addWidget(self.sp_boost)
         cv.addLayout(row)
+        self.cb_timing = QtWidgets.QComboBox()
+        self.cb_timing.addItem("level only", None)
+        for p in (*PERIODS, WHOLE_ROOM):
+            self.cb_timing.addItem(window_name(p), p)
+        self.cb_timing.setToolTip(
+            "What Design corrects.\n"
+            "level only: how loud each frequency is. No delay, and nothing is heard ahead of a note.\n"
+            "4 to 64 periods: level and timing together, taking this many periods of each frequency as part\n"
+            "of the sound. 4 is mostly the speaker; more takes in more of the room.\n"
+            "whole room: everything measured, right only at the very spot of the microphone.\n"
+            "Longer windows match the waveform better at the microphone and worse a few centimetres away,\n"
+            "and delay the sound more: 20 ms for 4 periods from 200 Hz up, 250 ms for the whole room.")
+        tf = QtWidgets.QFormLayout()
+        tf.addRow("Timing window", self.cb_timing)
+        cv.addLayout(tf)
         self.btn_view = QtWidgets.QPushButton("View corrections...")
         cv.addWidget(self.btn_view)
         self.btn_batch = QtWidgets.QPushButton("Correct songs...")
@@ -228,6 +245,11 @@ class SweepPanel:
             ("gate", "Gate"),
             ("valid", "Speaker alone, valid from"),
         ])
+        group("Waveform match", [
+            ("match", "With the room"),
+            ("match_gate", "Inside the gate"),
+            ("match_corr", "With the correction"),
+        ])
         group("Distortion at 1 kHz", [
             ("h2", "2nd harmonic"),
             ("h3", "3rd harmonic"),
@@ -248,6 +270,14 @@ class SweepPanel:
                                     "every curve and figure shown. It is stored in the capture file.")
         self.meas["explained"].setToolTip("Share of the recording, inside the Band, that the measured linear response\n"
                                           "accounts for. Far below 95 % means lost audio or an overdriven speaker.")
+        self.meas["match"].setToolTip(
+            "How close the microphone's waveform is to the source inside the Band: the correlation of the two, for a\n"
+            "source with equal energy in every octave, after the best single gain and delay. 1 is a perfect copy.\n"
+            "In brackets: what is left after subtracting the best copy, relative to the recording.")
+        self.meas["match_gate"].setToolTip("The same, counting only what arrives inside the gate: the speaker without the room.")
+        self.meas["match_corr"].setToolTip(
+            "The match with the room that the correction in hand should give on this sweep. On the sweep it was\n"
+            "designed from it reads too well, most of all for a long window. Load another sweep for a fair test.")
         self.meas["snr"].setToolTip("The direct sound's peak over the noise just ahead of it in the impulse response.\n"
                                     "If it is low, raise the Level a few dB or lengthen the sweep.")
         self.meas["valid"].setToolTip("A gate of T milliseconds cannot resolve frequencies below about 1500 / T hertz,\n"
@@ -345,9 +375,13 @@ class SweepPanel:
             self.win._status("Correction: run or load a sweep first", BAD)
             return
         source = Path(rep.info.get("saved_to") or rep.info.get("loaded_from") or "").name
+        about = dict(max_boost_db=self.sp_boost.value(), source=source, label=rep.info.get("channel", ""), mic=mic_title(rep.info))
+        periods = self.cb_timing.currentData()
         try:
-            c = design_correction(rep.f, rep.h_room, self._band(), max_boost_db=self.sp_boost.value(), source=source,
-                                  label=rep.info.get("channel", ""), mic=mic_title(rep.info))
+            if periods is None:
+                c = design_correction(rep.f, rep.h_room, self._band(), **about)
+            else:
+                c = design_timing_correction(rep.ir_full, rep.i0, rep.fs, periods, self._band(), **about)
             path = c.save(CORRECTION_DIR)
         except (ValueError, OSError) as err:
             self.win._status(f"Correction: {err}", BAD)
@@ -356,8 +390,8 @@ class SweepPanel:
         music.correction = c
         music.chk_apply.setChecked(True)
         music._correction_changed()
-        self._draw_response()
-        self.win._status(f"Correction designed\n{path.name}\nIt is now in hand in Music run mode", GOOD)
+        late = f"\nIn Equalizer APO it plays {1e3 * c.delay_s:.0f} ms late" if c.delay_s > 0 else ""
+        self.win._status(f"Correction designed\n{path.name}\nIt is now in hand in Music run mode{late}", GOOD)
 
     # --------------------------------------------------------------- display
     def _set(self, key, text, color=None):
@@ -381,6 +415,29 @@ class SweepPanel:
         self._draw_response()
         self._set("gate", f"{rep.gate_ms:.1f} ms")
         self._set("valid", f"{rep.valid_from_hz:.0f} Hz")
+        self._show_match()
+
+    def correction_changed(self):
+        """The correction in hand is another one: show its gain and what it should do to this sweep."""
+        self._draw_response()
+        self._show_match()
+
+    def _show_match(self):
+        """The waveform match readouts: as measured, inside the gate, and what the correction in hand should give."""
+        rep, c = self.report, self.win.music.correction
+
+        def text(m):
+            return f"{m.correlation:.2f}  ({m.residual_db:.1f} dB)" + ("  inverted" if m.inverted else "")
+
+        self._set("match", text(rep.match), WARN if rep.match.inverted else None)
+        self._set("match_gate", text(rep.match_gated))
+        if c is None:
+            self._set("match_corr", "no correction in hand", DIM)
+            return
+        here = Path(rep.info.get("saved_to") or rep.info.get("loaded_from") or "").name
+        same = bool(here) and here == c.source
+        m = predict_match(c, rep.ir_full, rep.i0, rep.fs, rep.band)
+        self._set("match_corr", text(m) + (", same sweep" if same else ""), DIM if same else GOOD if m.correlation > rep.match.correlation else WARN)
 
     def _draw_gate(self):
         rep = self.report
@@ -431,6 +488,7 @@ class SweepPanel:
         self._set("flat", f"{s['flatness_db']:.1f} dB rms")
         self._set("gate", f"{rep.gate_ms:.1f} ms")
         self._set("valid", f"{rep.valid_from_hz:.0f} Hz")
+        self._show_match()
         floor = float(rep.hd_noise_db[int(np.argmin(np.abs(rep.hd_f - 1000.0)))]) if len(rep.hd_f) else float("nan")
         for key, db in (("h2", s["hd2_1k_db"]), ("h3", s["hd3_1k_db"]), ("thd", s["thd_1k_db"])):
             # Within 3 dB of what noise alone would read, the figure is the noise, not the speaker.
