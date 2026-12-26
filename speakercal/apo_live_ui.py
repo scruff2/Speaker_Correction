@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .apo_live import ABSENT, BYPASS, OFF, ON, LiveState, find_config_dir, for_device, read_all, read_state, set_state
+from .apo_live import ABSENT, BYPASS, OFF, ON, LiveState, available, find_config_dir, for_device, read_all, read_state, set_state, use
 from .batch import load_settings, save_settings
 from .ui_common import BAD, DIM, GOOD, WARN
 
@@ -57,7 +57,7 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
         here = for_device(every, default_output_name() if output_name is None else output_name) if len(every) > 1 else None
         self.stem: str | None = here.stem if here else None
         self.state: LiveState = read_state(self.config_dir, self.stem)
-        self._switched = ""
+        self._switched = ""  # what was last done here, and when
 
         lay = QtWidgets.QVBoxLayout(self)
         self.btn = QtWidgets.QPushButton("")
@@ -93,8 +93,10 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
             if key == "name":
                 v = QtWidgets.QComboBox()
                 v.setFocusPolicy(QtCore.Qt.NoFocus)  # Space is the switch, wherever the focus is
-                v.setToolTip("The corrections config.txt brings in, one for each playback device.\n"
-                             "The button switches the one chosen here and leaves the others as they are.")
+                v.setMaxVisibleItems(20)
+                v.setToolTip("Every correction in Equalizer APO's config folder.\n"
+                             "Choosing one puts it in the place of the one now used for the same playback device.\n"
+                             "The button switches the one chosen here; those for other devices stay as they are.")
                 v.activated.connect(self._chosen)
             else:
                 v = QtWidgets.QLabel("")
@@ -137,19 +139,27 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
         super().hideEvent(event)
 
     def refresh(self):
-        stems = [st.stem for st in read_all(self.config_dir)]
-        if self.stem is not None and self.stem not in stems:
+        if self.stem is not None and self.stem not in [st.stem for st in read_all(self.config_dir)]:
             self.stem = None  # taken out of config.txt since
         new = read_state(self.config_dir, self.stem)
         shown = [self.val["name"].itemText(i) for i in range(self.val["name"].count())]
-        if new != self.state or stems != shown:
+        if new != self.state or [st.stem for st in available(self.config_dir)] != shown:
             self.state = new
             self._show_state()
 
     def _chosen(self, _index: int):
-        self.stem = self.val["name"].currentText() or None
-        self.state = read_state(self.config_dir, self.stem)
+        stem = self.val["name"].currentText()
         self._switched = ""
+        try:
+            self.state, replaced = use(self.config_dir, stem)
+        except (OSError, ValueError) as err:
+            self.state = read_state(self.config_dir, self.stem)
+            self._show_state()
+            self._status(f"Could not change to {stem}: {err}", BAD)
+            return
+        self.stem = stem
+        if replaced:
+            self._switched = f"{stem} took the place of {' and '.join(replaced)} at {datetime.now():%H:%M:%S}."
         self._show_state()
 
     def out_state(self) -> str:
@@ -169,7 +179,7 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
             self._show_state()
             self._status(f"Could not switch: {err}", BAD)
             return
-        self._switched = datetime.now().strftime("%H:%M:%S")
+        self._switched = f"Switched at {datetime.now():%H:%M:%S}."
         self._show_state()
 
     def _level_changed(self, _):
@@ -190,9 +200,9 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
         self.chk_level.setEnabled(present)
         names = self.val["name"]
         names.clear()
-        names.addItems([s.stem for s in read_all(self.config_dir)])
-        names.setCurrentText(st.stem)
-        names.setEnabled(names.count() > 1)
+        names.addItems([s.stem for s in available(self.config_dir)])
+        names.setCurrentIndex(names.findText(st.stem) if present else -1)
+        names.setEnabled(names.count() > (1 if present else 0))
         if present:
             self.stem = st.stem  # stay with it: switching it off must not move the window to another
         self.val["left"].setText(st.left or "-")
@@ -202,6 +212,9 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
             self.val["level"].setText("-")
             self.chk_level.setText("Keep the loudness when the correction is out")
             self.lbl_note.setText("")
+            if names.count():
+                self._status(st.problem + "\nChoose one under Correction to have it brought in.", WARN)
+                return
             self._status(st.problem + "\nExport a pair from Correct songs, copy its folder into Equalizer APO's config "
                          "folder and add its Include line to config.txt.", WARN)
             return
@@ -220,7 +233,7 @@ class LiveCorrectionWindow(QtWidgets.QDialog):
             self._status(f"config.txt has {st.other_active} other active line{'s' if st.other_active != 1 else ''}; "
                          "they act whether the correction is on or not.", WARN)
         elif self._switched:
-            self._status(f"Switched at {self._switched}. Equalizer APO takes up a change within about a second.", GOOD)
+            self._status(f"{self._switched} Equalizer APO takes up a change within about a second.", GOOD)
         else:
             self._status(f"{st.config}", DIM)
 

@@ -6,7 +6,9 @@ line there:
 
     Include: <name>\\<name>.txt
 
-This module finds that line and rewrites it, and nothing else in the file:
+This module finds that line and rewrites it, and nothing else in the file.
+It can also put another correction from the config folder in its place (`use`).
+The states of a line:
 
 * on      the line as above;
 * bypass  the line points at `<name>_bypass.txt`, which holds no filter, only
@@ -25,6 +27,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -131,6 +134,13 @@ def average_loudness_change_db(main_text: str) -> float:
 
 def _describe_main(path: Path) -> dict:
     """What the Live window shows about an installed correction, read from its own file."""
+    stat = path.stat()
+    return dict(_described(path, stat.st_mtime_ns, stat.st_size))
+
+
+@lru_cache(maxsize=256)
+def _described(path: Path, _mtime_ns: int, _size: int) -> dict:
+    """The file read once for as long as it does not change: the window asks every second."""
     text = path.read_text(encoding="utf-8", errors="replace")
     out = {"device": "", "headroom_db": 0.0, "delay_ms": 0.0, "left": "", "right": "", "loudness_db": average_loudness_change_db(text)}
     for raw in text.splitlines():
@@ -155,6 +165,33 @@ def _describe_main(path: Path) -> dict:
 def _acts_together(a: str, b: str) -> bool:
     """Whether two Device lines can both apply to one playback device. No Device line applies to all of them."""
     return not a or not b or a.lower() == b.lower()
+
+
+def _filled(st: LiveState) -> LiveState:
+    for k, v in _describe_main(st.main_file).items():
+        setattr(st, k, v)
+    return st
+
+
+def available(config_dir: Path | None) -> list[LiveState]:
+    """Every correction in the config folder, brought in by config.txt or not.
+
+    One that is not brought in has the state ABSENT and no line. Those for one
+    playback device stand together, in the order config.txt has the devices,
+    and by name; so the order stays as it is when one takes another's place.
+    """
+    inside = read_all(config_dir)
+    if config_dir is None or not (Path(config_dir) / "config.txt").is_file():
+        return []
+    have = {st.stem.lower() for st in inside}
+    out = list(inside)
+    for folder in Path(config_dir).iterdir():
+        main = folder / f"{folder.name}.txt"
+        if folder.name.lower() not in have and _first_line(main).startswith(MAIN_MARK):
+            out.append(_filled(LiveState(Path(config_dir) / "config.txt", ABSENT, folder.name)))
+    devices = list(dict.fromkeys(st.device.lower() for st in inside))
+    rank = {d: i for i, d in enumerate(devices)}
+    return sorted(out, key=lambda st: (rank.get(st.device.lower(), len(rank)), st.device.lower(), st.stem.lower()))
 
 
 def read_all(config_dir: Path | None) -> list[LiveState]:
@@ -188,11 +225,8 @@ def read_all(config_dir: Path | None) -> list[LiveState]:
     out = []
     for stem, (i, commented, kind) in found.items():
         st = LiveState(config, OFF if commented else kind, stem, i)
-        if not st.main_file.is_file():
-            continue
-        for k, v in _describe_main(st.main_file).items():
-            setattr(st, k, v)
-        out.append(st)
+        if st.main_file.is_file():
+            out.append(_filled(st))
     for st in out:
         # Another correction's line counts as acting on this one's sound only if both can apply to one device.
         apart = {o.line_no for o in out if o is not st and not _acts_together(o.device, st.device)}
@@ -248,6 +282,54 @@ def bypass_text(st: LiveState) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _write_bypass(st: LiveState) -> None:
+    # Written every time, so that it always matches the correction now in the folder.
+    write_patiently(st.bypass_file, bypass_text(st).replace("\n", "\r\n").encode("ascii", errors="replace"))
+
+
+def _include(old: str, stem: str, state: str) -> str:
+    """An Include line for a correction in a state, with the indent and the line end of the line it replaces."""
+    body = old.rstrip("\r\n")
+    m = _INCLUDE.match(body)
+    target = f"{stem}\\{stem}_bypass.txt" if state == BYPASS else f"{stem}\\{stem}.txt"
+    return f"{m.group(1) if m else ''}{'# ' if state == OFF else ''}Include: {target}{old[len(body):] or chr(13) + chr(10)}"
+
+
+def use(config_dir: Path, stem: str) -> tuple[LiveState, list[str]]:
+    """Have config.txt bring in the correction `stem`, in place of the one for the same playback device.
+
+    It takes over the line and the state (on, bypass or off) of the one it
+    replaces, so two corrections never act on one device at once. Any further
+    line that would act along with it is commented out. With nothing to
+    replace, a line is added at the end, switched on. One that is brought in
+    already, with no other acting in its stead, is left as it is.
+
+    Returns its state, and the names of those it took the place of.
+    """
+    new = next((st for st in available(config_dir) if st.stem == stem), None)
+    if new is None:
+        raise ValueError(f"there is no correction called {stem} in {config_dir}")
+    rivals = [st for st in read_all(config_dir) if st.stem != stem and _acts_together(st.device, new.device)]
+    acting = [st for st in rivals if st.state != OFF]
+    if new.state in (ON, BYPASS) or (new.state == OFF and not acting):
+        return read_state(config_dir, stem), []
+    lines = _read_lines(new.config)
+    out = (acting or rivals)[:1]
+    state = out[0].state if out else ON
+    if state == BYPASS:
+        _write_bypass(new)
+    if out:
+        lines[out[0].line_no] = _include(lines[out[0].line_no], stem, state)
+    else:
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += "\r\n"
+        lines.append(_include("\r\n", stem, state))
+    for st in acting[1:]:
+        lines[st.line_no] = _include(lines[st.line_no], st.stem, OFF)
+    write_patiently(new.config, "".join(lines).encode("utf-8", errors="surrogateescape"))
+    return read_state(config_dir, stem), [st.stem for st in (out + acting[1:])]
+
+
 def set_state(config_dir: Path, state: str, stem: str | None = None) -> LiveState:
     """Put a correction on, in bypass or off, by rewriting its one line in config.txt. `stem` as for read_state."""
     if state not in (ON, BYPASS, OFF):
@@ -256,15 +338,10 @@ def set_state(config_dir: Path, state: str, stem: str | None = None) -> LiveStat
     if st.state == ABSENT:
         raise ValueError(st.problem)
     if state == BYPASS:
-        # Written every time, so that it always matches the correction now in the folder.
-        write_patiently(st.bypass_file, bypass_text(st).replace("\n", "\r\n").encode("ascii", errors="replace"))
-    target = f"{st.stem}\\{st.stem}_bypass.txt" if state == BYPASS else f"{st.stem}\\{st.stem}.txt"
+        _write_bypass(st)
     lines = _read_lines(st.config)
     old = lines[st.line_no]
-    body = old.rstrip("\r\n")
-    ending = old[len(body):] or "\r\n"
-    indent = _INCLUDE.match(body).group(1)
-    lines[st.line_no] = f"{indent}{'# ' if state == OFF else ''}Include: {target}{ending}"
+    lines[st.line_no] = _include(old, st.stem, state)
     if lines[st.line_no] != old:
         write_patiently(st.config, "".join(lines).encode("utf-8", errors="surrogateescape"))
     return read_state(config_dir, st.stem)

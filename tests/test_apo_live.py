@@ -3,8 +3,8 @@ import numpy as np
 import pytest
 
 from speakercal.apo import export_apo
-from speakercal.apo_live import (ABSENT, BYPASS, OFF, ON, average_loudness_change_db, bypass_text, for_device, read_all,
-                                 read_state, set_state)
+from speakercal.apo_live import (ABSENT, BYPASS, OFF, ON, available, average_loudness_change_db, bypass_text, for_device,
+                                 read_all, read_state, set_state, use)
 from speakercal.correct import design_correction
 
 BAND = (200.0, 8000.0)
@@ -184,3 +184,113 @@ def test_a_correction_for_each_of_two_devices_is_switched_on_its_own(tmp_path):
     config.write_bytes(original)
     assert [s.other_active for s in read_all(cfg)] == [1, 1]
     assert for_device(read_all(cfg), "Speakers (Realtek(R) Audio)").stem == "JBL_seat"  # no Device line: every device
+
+
+JBL = "JBL PartyBox Club 120 Speakers"
+
+
+def two_devices(tmp_path):
+    """A receiver's correction and a Bluetooth speaker's in use, and two more for the latter in the folder."""
+    cfg, left, right = installed(tmp_path, after="Preamp: 0 dB\r\n")
+    for name in ("JBL far", "JBL close", "JBL long"):
+        info = export_apo(left, right, cfg, name, device=JBL, rates=(48000,))
+        if name == "JBL far":
+            config = cfg / "config.txt"
+            config.write_bytes(config.read_bytes() + (info["include"] + "\r\n").encode("ascii"))
+    (cfg / "somebody_elses").mkdir()
+    (cfg / "somebody_elses" / "somebody_elses.txt").write_text("Preamp: -3 dB\n")
+    return cfg, left, right
+
+
+def test_another_correction_from_the_folder_takes_the_place_of_the_one_in_use(tmp_path):
+    cfg, left, right = two_devices(tmp_path)
+    config = cfg / "config.txt"
+    original = config.read_bytes()
+    names = ["my_room", "JBL_close", "JBL_far", "JBL_long"]
+    assert [(s.stem, s.state) for s in available(cfg)] == list(zip(names, (ON, ABSENT, ON, ABSENT)))
+    # One in use already is left alone, and nothing is written.
+    st, replaced = use(cfg, "my_room")
+    assert st.stem == "my_room" and replaced == [] and config.read_bytes() == original
+
+    # The new one takes the line and the state; the other device's line and the rest stay.
+    for state in (ON, BYPASS, OFF):
+        set_state(cfg, state, "JBL_far")
+        st, replaced = use(cfg, "JBL_close")
+        assert (st.stem, st.state, replaced) == ("JBL_close", state, ["JBL_far"]) and st.main_file.is_file()
+        assert st.bypass_file.is_file() == (state != ON)
+        assert [(s.stem, s.state) for s in read_all(cfg)] == [("my_room", ON), ("JBL_close", state)]
+        assert [s.stem for s in available(cfg)] == names  # the list keeps its order
+        assert use(cfg, "JBL_far")[1] == ["JBL_close"]
+        set_state(cfg, ON, "JBL_far")
+        assert config.read_bytes() == original
+    for bad in ("gone", "somebody_elses"):
+        with pytest.raises(ValueError, match="no correction called"):
+            use(cfg, bad)
+    assert config.read_bytes() == original
+
+
+def test_two_corrections_never_end_up_acting_on_one_device(tmp_path):
+    cfg, left, right = two_devices(tmp_path)
+    config = cfg / "config.txt"
+    # A commented line of another one for the speaker: choosing it takes the active one out.
+    config.write_bytes(config.read_bytes() + b"# Include: JBL_long\\JBL_long.txt")  # and no line end after it
+    st, replaced = use(cfg, "JBL_long")
+    assert st.state == ON and replaced == ["JBL_far"] and st.other_active == 1  # the Preamp line only
+    assert [s.stem for s in read_all(cfg) if s.state != OFF] == ["my_room", "JBL_long"]
+    # One for every device acts along with both, so it replaces the first and switches the other off.
+    export_apo(left, right, cfg, "everywhere", device="", rates=(48000,))
+    st, replaced = use(cfg, "everywhere")
+    assert st.state == ON and sorted(replaced) == ["JBL_long", "my_room"]
+    assert [s.stem for s in read_all(cfg) if s.state != OFF] == ["everywhere"]
+
+
+def test_one_for_a_device_without_a_line_gets_one(tmp_path):
+    cfg, _, _ = two_devices(tmp_path)
+    config = cfg / "config.txt"
+    config.write_bytes(b"# nothing yet")
+    assert read_state(cfg).state == ABSENT and len(available(cfg)) == 4
+    st, replaced = use(cfg, "JBL_close")
+    assert st.state == ON and replaced == []
+    assert config.read_bytes() == b"# nothing yet\r\nInclude: JBL_close\\JBL_close.txt\r\n"
+    assert available(None) == [] and available(tmp_path / "nowhere") == []
+
+
+def test_the_window_lists_every_correction_and_changes_to_the_chosen_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtWidgets
+
+    from speakercal.apo_live_ui import LiveCorrectionWindow
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    cfg, _, _ = two_devices(tmp_path)
+    config = cfg / "config.txt"
+    w = LiveCorrectionWindow(None, cfg, output_name="Speakers (JBL PartyBox Club 120)")
+    box = w.val["name"]
+    assert [box.itemText(i) for i in range(box.count())] == ["my_room", "JBL_close", "JBL_far", "JBL_long"]
+    assert box.currentText() == "JBL_far" and box.isEnabled()
+
+    def choose(name):
+        box.setCurrentIndex(box.findText(name))
+        box.activated.emit(box.currentIndex())
+
+    config.write_bytes(config.read_bytes().replace(b"Preamp: 0 dB\r\n", b""))
+    choose("JBL_long")
+    assert box.currentText() == "JBL_long" and "took the place of JBL_far" in w.lbl_status.text()
+    assert [s.stem for s in read_all(cfg)] == ["my_room", "JBL_long"]
+    w.toggle()
+    assert read_state(cfg, "JBL_long").state == BYPASS
+    choose("JBL_close")  # compared in the same state
+    assert w.state.state == BYPASS and w.btn.text() == "BYPASSED"
+    before = config.read_bytes()
+    choose("my_room")  # the other device's: shown, nothing changed
+    assert w.state.stem == "my_room" and config.read_bytes() == before
+    w.refresh()
+    assert box.currentText() == "my_room"
+    # With none in use there is still a list to choose from.
+    config.write_bytes(b"")
+    w.refresh()
+    assert w.state.state == ABSENT and box.currentIndex() == -1 and box.isEnabled() and "Choose one" in w.lbl_status.text()
+    choose("JBL_far")
+    assert w.state.state == ON and read_state(cfg).stem == "JBL_far"
+    w.deleteLater()
+    assert app is not None
