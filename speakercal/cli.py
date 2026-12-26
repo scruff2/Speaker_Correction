@@ -414,6 +414,80 @@ def cmd_sweep(args) -> int:
     return 0
 
 
+def cmd_match(args) -> int:
+    """Play a passage of a song, with a calibration just before it or without, and compare the recording with the file."""
+    from .match import MatchSpec, run_match
+    from .music import load_excerpt
+    from .sweep import DEFAULT_PILOT_HZ, SweepSpec
+    from .waveform import WHOLE_ROOM
+
+    fs = 48000
+    try:
+        periods = None if args.calibrate is None else WHOLE_ROOM if args.calibrate.lower() == "room" else float(args.calibrate)
+        if periods is not None and periods != WHOLE_ROOM and not 1.0 <= periods <= 1000.0:
+            raise ValueError("--calibrate takes a number of periods (1 or more), or: room")
+        spec = MatchSpec(band=(args.band[0], args.band[1]), lead_in_s=args.lead_in, periods=periods, pass_mark=args.pass_mark)
+        sweep = SweepSpec(level_dbfs=args.sweep_level, pilot_hz=DEFAULT_PILOT_HZ, lead_in_s=args.lead_in)
+        if periods is not None and args.shared:
+            raise ValueError("a calibrated run needs exclusive mode: through the Windows mixer Equalizer APO would "
+                             "correct the sound a second time")
+        source = load_excerpt(args.file, fs, args.start, args.dur, min(args.peak, -1.0))
+    except (ValueError, OSError) as err:
+        print(f"Not played: {err}")
+        return 2
+    about = {"file": args.file.name, "file_path": str(args.file.resolve()), "start_s": args.start}
+    if args.sim:
+        from .sim import simulate_chain
+
+        def player(samples):
+            return simulate_chain(samples, fs, fs, ppm=args.ppm, noise_dbfs=-75.0)[0], fs, {"source": f"simulation, {args.ppm:+.1f} ppm"}
+
+        errors = ()
+    else:
+        from .audio_io import ExclusiveModeError, SilentInputError, find_device, play_record
+
+        out_dev, in_dev = find_device(args.out, "output"), _input_device(getattr(args, "in"))
+        fs_rec, cal = int(in_dev.default_fs), {}
+        if not _add_calibration(args, in_dev.name, cal):
+            return 2
+        errors = (SilentInputError, ExclusiveModeError)
+
+        def player(samples):
+            cap = play_record(out_dev, in_dev, samples, fs, fs_rec, out_channel=args.channel, prefer_exclusive=not args.shared)
+            return cap.rec, fs_rec, {
+                "source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
+                "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
+                "channel": ("Left", "Right")[args.channel] if args.channel in (0, 1) else f"Channel {args.channel}", **cal}
+
+    try:
+        rep = run_match(player, source, fs, spec, sweep, max_boost_db=args.max_boost, plain=not args.no_plain,
+                        folder=CAPTURE_DIR, about=about, say=print)
+    except (ValueError, *errors) as err:
+        print(f"Aborted: {err}")
+        return 2
+    s = rep.summary()
+    rows = [("Song", f"{args.file.name}, {args.start:.1f} s to {args.start + s['seconds']:.1f} s, "
+                     f"{spec.band[0]:.0f} to {spec.band[1]:.0f} Hz")]
+    for p in rep.passages:
+        rows.append((f"Match, {p.name}", f"{p.match.correlation:.3f}, leaves {p.match.residual_pct:.0f} %"
+                     + (f"  (predicted {p.predicted:.3f})" if np.isfinite(p.predicted) else "")))
+        rows.append(("  by octave", "  ".join(f"{a:.0f}: {r:.2f}" for a, _, r, _ in p.octaves)))
+    rows += [("Timing window", s["timing_window"] or "not calibrated"),
+             ("Markers found", f"{s['markers_found']} of {s['markers_total']}"), ("Lost samples", s["timing"]),
+             ("Clock drift", f"{s['drift_ppm']:+.2f} ppm"),
+             ("Recording peak", f"{s['rec_peak_dbfs']:.1f} dBFS" + ("  CLIPPED" if s["clipped"] else "")),
+             ("Microphone calibration", s["mic_calibration"])]
+    if "sweep_to_song_s" in rep.info:
+        rows.append(("Sweep to song", f"{rep.info['sweep_to_song_s']:.0f} s"))
+    rows += [(k.replace("_", " "), str(rep.info[k])) for k in ("out_mode", "in_mode", "stream_flags") if k in rep.info]
+    width = max(len(r[0]) for r in rows)
+    for name, val in rows:
+        print(f"  {name:<{width}}  {val}")
+    print(f"{'PASS' if rep.passed else 'FAIL'}: {rep.main.match.correlation:.3f} against a pass mark of {spec.pass_mark:g}")
+    print(f"Saved {rep.info['saved_to']}")
+    return 0
+
+
 def cmd_export(args) -> int:
     """Write corrected copies of stereo songs, each channel through the correction measured for its speaker."""
     from .batch import Job, correct_songs, find_songs, is_corrected_copy, plan
@@ -502,6 +576,28 @@ def main(argv=None) -> int:
     w.add_argument("--sim", action="store_true")
     w.add_argument("--ppm", type=float, default=100.0)
     w.set_defaults(func=cmd_sweep)
+
+    t = sub.add_parser("match", help="play a passage of a song and compare the recording with the file: pass or fail")
+    t.add_argument("file", type=Path)
+    t.add_argument("--start", type=float, default=30.0, help="where the passage starts, s")
+    t.add_argument("--dur", type=float, default=15.0, help="its length, s")
+    t.add_argument("--peak", type=float, default=-6.0, help="level of its largest peak, dBFS (cannot exceed -1)")
+    t.add_argument("--calibrate", metavar="WINDOW", help="sweep first and play the passage through a correction designed from it: "
+                                                         "the timing window in periods, or: room")
+    t.add_argument("--no-plain", action="store_true", help="with --calibrate: do not play the passage uncorrected as well")
+    t.add_argument("--max-boost", type=float, default=6.0, help="largest boost of the correction, dB")
+    t.add_argument("--sweep-level", type=float, default=-30.0, help="sweep level, dBFS (cannot exceed -20)")
+    t.add_argument("--band", type=float, nargs=2, default=(50.0, 8000.0), metavar=("LO", "HI"), help="band compared and corrected, Hz")
+    t.add_argument("--pass-mark", type=float, default=0.95, help="the match to reach (0.95)")
+    t.add_argument("--lead-in", type=float, default=0.5, help="seconds before the first marker (about 10 for a Bluetooth speaker)")
+    t.add_argument("--out", default="realtek")
+    t.add_argument("--in", default="auto", help="input device name fragment (default: the UMIK if connected, else the fifine)")
+    t.add_argument("--cal", default="auto", help=CAL_HELP)
+    t.add_argument("--channel", type=int, default=0)
+    t.add_argument("--shared", action="store_true", help="go through the Windows mixer, and so through Equalizer APO if it is on")
+    t.add_argument("--sim", action="store_true")
+    t.add_argument("--ppm", type=float, default=100.0)
+    t.set_defaults(func=cmd_match)
 
     a = sub.add_parser("apo", help="write a left and a right correction as files for Equalizer APO")
     a.add_argument("--left", type=Path, required=True, help="correction for the left speaker (.npz)")

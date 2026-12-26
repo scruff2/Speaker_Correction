@@ -46,6 +46,10 @@ SMOOTH_S = 0.25  # what changes more slowly than this is wander, and is followed
 MAX_ODD_JUMPS = 2  # more jumps than this that are not a whole sample: the pilot is not standing still
 MAX_SCATTER_CYCLES = 0.1  # nor if what is left after steps and wander scatters by more than this (8 us at 12 kHz)
 MAX_LEVEL_SPAN_DB = 6.0  # nor if its level moves by more than this: the paths to the microphone are changing
+# While a song plays the level moves with nothing moving in the room: the speaker turns itself down in loud
+# passages, and the pilot with it. (JBL PartyBox, 2026-12-25: 6.2 dB in both runs, with no odd jump and 0.4 us
+# of scatter.) A microphone being moved still shows in the jumps and the scatter.
+MAX_LEVEL_SPAN_MUSIC_DB = 12.0
 
 
 @dataclass
@@ -104,7 +108,8 @@ def _wrap(a):
 
 
 def track_pilot(rec: np.ndarray, fs_rec: int, hz: float, span: tuple[float, float],
-                hidden: list[tuple[float, float]] = (), quiet_until: float | None = None) -> PilotTrack:
+                hidden: list[tuple[float, float]] = (), quiet_until: float | None = None,
+                max_level_span_db: float = MAX_LEVEL_SPAN_DB) -> PilotTrack:
     """Read the steps and the wander of a recording's timing from the pilot in it.
 
     `span` is where the pilot is to be followed, in recording time, and
@@ -113,6 +118,7 @@ def track_pilot(rec: np.ndarray, fs_rec: int, hz: float, span: tuple[float, floa
     `quiet_until` is the recording time before which nothing is playing, for
     the noise the pilot is judged against; if the pilot starts well before
     `span` it has to be given, or the pilot would be compared with itself.
+    `max_level_span_db` is how far the pilot's level may move before it is refused.
     """
     out = PilotTrack(hz=float(hz))
     t, z = demodulate(rec, fs_rec, hz)
@@ -242,7 +248,7 @@ def track_pilot(rec: np.ndarray, fs_rec: int, hz: float, span: tuple[float, floa
     out.level_span_db = float(np.percentile(lv, 97.5) - np.percentile(lv, 2.5))
     out.jumps_seen = len(out.steps) + out.unresolved
     out.steady = (out.unresolved <= MAX_ODD_JUMPS and out.scatter_us <= MAX_SCATTER_CYCLES / hz * 1e6
-                  and out.level_span_db <= MAX_LEVEL_SPAN_DB)
+                  and out.level_span_db <= max_level_span_db)
     if not out.steady:
         out.steps, out.in_hidden = [], []
         return out

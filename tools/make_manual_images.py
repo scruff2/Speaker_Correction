@@ -22,6 +22,40 @@ from speakercal.sim import simulate_chain  # noqa: E402
 OUT = ROOT / "docs" / "images"
 
 
+def song_match(win) -> None:
+    """Show a calibrated song match of an artificial signal in a simulated room that changed a little after the sweep."""
+    import numpy as np
+    from scipy.signal import fftconvolve
+
+    from speakercal.match import MatchSpec, run_match
+    from speakercal.waveform import WHOLE_ROOM
+
+    fs, n = 48000, 15 * 48000
+    rng = np.random.default_rng(4)
+    f, t = np.fft.rfftfreq(n, 1 / fs), np.arange(n) / fs
+    x = np.fft.irfft(np.fft.rfft(rng.normal(size=n)) / np.maximum(f, 60.0), n)
+    x *= 0.15 + np.exp(-4.0 * (t % 0.5)) * (0.6 + 0.4 * np.sin(2 * np.pi * t / 7.0))
+    x *= 0.5 * np.clip(np.minimum(t, t[-1] - t) / 0.02, 0, 1) / np.max(np.abs(x))
+    late = np.arange(int(0.3 * fs)) / fs
+    room = rng.normal(size=len(late)) * np.exp(-late / 0.05) * 0.03
+    room[:200] = 0.0
+    room[0] = 1.0
+    moved = rng.normal(size=len(late)) * np.exp(-late / 0.05) * 0.005
+    moved[:200] = 0.0
+    runs = []
+
+    def play(samples):
+        h = room if not runs else room + moved
+        runs.append(1)
+        rec, _ = simulate_chain(fftconvolve(samples, h)[: len(samples) + fs // 2], fs, fs, ppm=100.0, channel=False,
+                                nonlinearity=0.0, noise_dbfs=-75.0, seed=len(runs))
+        return rec, fs, {"source": "simulation, +100 ppm"}
+
+    win.set_mode(3)
+    win.match.ed_file.setText("C:/Music/song.wav")
+    win.match.on_report(run_match(play, x, fs, MatchSpec(periods=WHOLE_ROOM), about={"file": "artificial signal", "start_s": 0.0}))
+
+
 def main() -> int:
     fifine = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "captures" / "sync_20261219_104024.npz"
     builtin = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "captures" / "sync_20261219_104158.npz"
@@ -184,6 +218,8 @@ def main() -> int:
                                       {"source": "simulation, +100 ppm, with distortion"}, gate_ms=1.0))
     full("full_sweep.png")
     panel(win._left_area, "panel_sweep_controls.png")
+    song_match(win)
+    full("full_match.png")
     win.set_mode(0)
 
     win.close()

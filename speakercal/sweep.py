@@ -42,7 +42,7 @@ from scipy.signal import butter, hilbert, sosfiltfilt
 from .correct import flatness_db, log_grid, smooth_fractional_octave, smoothed_response_db
 from .mic_cal import MicCalibration, mic_title
 from .music import build_music_schedule
-from .pilot import PilotTrack, remove_pilot, track_pilot
+from .pilot import MAX_LEVEL_SPAN_DB, PilotTrack, remove_pilot, track_pilot
 from .signals import MarkerSpec, Schedule, db_to_lin, lin_to_db
 from .sync import ClockFit, MarkerHits, find_markers, fit_clock, retime, sinc_interp
 from .waveform import PRE_S, WaveformMatch, cut_out, waveform_match
@@ -368,25 +368,21 @@ def sweep_match(ir_full: np.ndarray, i0: int, fs: int, band: tuple[float, float]
     return waveform_match(x, fs, band, at=int(round(PRE_S * fs)))
 
 
-def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: int, info: dict | None = None,
-                  gate_ms: float = 5.0, band: tuple[float, float] = (200.0, 8000.0)) -> SweepReport:
-    rec = np.asarray(rec, dtype=np.float64)
-    if rec.ndim == 2:
-        rec = rec[:, 0]
-    rec_peak = float(np.max(np.abs(rec))) if len(rec) else 0.0
-    if rec_peak < 1e-6:
-        raise ValueError("the recording is silent (digital zero): check that the microphone is not muted")
-    # The microphone's own response comes out here, once, so that everything below is in terms of
-    # the sound. The run's info carries the calibration; the peak above is the raw recording's,
-    # since clipping is a matter of what the converter saw.
-    mic = MicCalibration.from_info(info)
-    if mic is not None:
-        rec = mic.remove_from(rec, fs_rec)
+def on_playback_clock(rec: np.ndarray, fs_rec: int, schedule: Schedule, pilot_hz: float = 0.0,
+                      hidden: list[tuple[float, float]] = (), what: str = "sweep",
+                      max_level_span_db: float = MAX_LEVEL_SPAN_DB,
+                      ) -> tuple[np.ndarray, MarkerHits, ClockFit, PilotTrack | None]:
+    """A recording put back on the clock it was played by, with the timing pilot taken out.
+
+    `hidden` are the stretches, in playback time, where what is playing covers
+    the pilot. Returns the recording, as long as the schedule and lined up
+    with it, and what it was done with: markers, clock and pilot.
+    """
     fs = schedule.fs
     hits = find_markers(rec, fs_rec, schedule.marker, fs, schedule.marker_starts(), schedule.marker_spec)
     seg_start = next(s for s in schedule.segments if s.kind == "music").start / fs
     if not (np.any(hits.ok & (hits.t_play < seg_start)) and np.any(hits.ok & (hits.t_play > seg_start))):
-        raise ValueError("the markers before or after the sweep were not found: raise the level or reduce the noise")
+        raise ValueError(f"the markers before or after the {what} were not found: raise the level or reduce the noise")
     # One straight line through all the markers. They sit in two tight groups with the whole sweep
     # between them, so the line's slope, the clock rate, rests on that long baseline and is good
     # to a few ppm even when individual markers jitter by tens of microseconds.
@@ -396,17 +392,12 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
     # yardstick for a 10 s gap (it refused two good sweeps on 2026-12-20). So that test is
     # switched off here, and continuity is checked further down from the sweep itself.
     clock = fit_clock(hits, min_threshold_s=1.0)
-    seg = next(s for s in schedule.segments if s.kind == "music")
 
     # The timing pilot, if the run was played with one: single samples the recording lost or
     # repeated show as jumps in its phase. Each is undone by giving the stretch after it its own
     # offset, and the clock's rate is fitted again with the steps taken out of the markers' times.
-    pilot, hidden = None, []
-    if spec.pilot_hz > 0:
-        lo, hi = spec.pilot_hz - PILOT_GUARD_HZ, min(spec.pilot_hz + PILOT_GUARD_HZ, spec.f2)
-        if spec.f1 < lo < spec.f2:  # the stretch of the sweep that passes through the pilot's frequency
-            hidden = [(seg.start / fs + spec.rate * float(np.log(lo / spec.f1)),
-                       seg.start / fs + spec.rate * float(np.log(hi / spec.f1)) + PILOT_TAIL_S)]
+    pilot = None
+    if pilot_hz > 0:
         # The pilot is judged from just before the first marker: what a long lead-in is there to
         # let pass (a link waking up, a clock settling) is not part of the measurement.
         first_marker = float(schedule.marker_starts()[0]) / fs
@@ -415,15 +406,16 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
         def to_rec(t_play: float) -> float:
             return clock.offset_s + clock.ratio * t_play
 
-        pilot = track_pilot(rec, fs_rec, spec.pilot_hz, (to_rec(span[0]), to_rec(span[1])),
-                            [(to_rec(a), to_rec(b)) for a, b in hidden], quiet_until=to_rec(0.0) - 0.05)
+        pilot = track_pilot(rec, fs_rec, pilot_hz, (to_rec(span[0]), to_rec(span[1])),
+                            [(to_rec(a), to_rec(b)) for a, b in hidden], quiet_until=to_rec(0.0) - 0.05,
+                            max_level_span_db=max_level_span_db)
         if pilot.found and pilot.steady:
             clock = _clock_with_steps(hits, pilot, fs_rec)
         if pilot.found and pilot.steady and pilot.steps:
             # The pilot's phase repeats every fs / f samples (4 at 12 kHz and 48 kHz), so a jump read
             # as one sample one way could be three the other. The markers tell: a step undone the
             # wrong way leaves the rate fitted to them off the pilot's own by 2 ppm or more.
-            period = fs_rec / spec.pilot_hz
+            period = fs_rec / pilot_hz
             if abs(clock.drift_ppm - pilot.rate_ppm) > PILOT_RATE_TOL_PPM and abs(period - round(period)) < 0.02:
                 for i, (t_step, n) in enumerate(pilot.steps):
                     other = replace(pilot, steps=[(ts, m - int(np.sign(m)) * int(round(period))) if k == i else (ts, m)
@@ -445,7 +437,34 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
     else:
         aligned = retime(rec, fs_rec, fs, len(schedule.samples), clock.ratio, clock.run_offsets, clock.run_starts_play)
     if pilot is not None and pilot.found:
-        aligned = remove_pilot(aligned, fs, spec.pilot_hz, hidden)  # it has done its work; the sweep is analysed without it
+        aligned = remove_pilot(aligned, fs, pilot_hz, hidden)  # it has done its work; what was played is analysed without it
+    return aligned, hits, clock, pilot
+
+
+def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: int, info: dict | None = None,
+                  gate_ms: float = 5.0, band: tuple[float, float] = (200.0, 8000.0)) -> SweepReport:
+    rec = np.asarray(rec, dtype=np.float64)
+    if rec.ndim == 2:
+        rec = rec[:, 0]
+    rec_peak = float(np.max(np.abs(rec))) if len(rec) else 0.0
+    if rec_peak < 1e-6:
+        raise ValueError("the recording is silent (digital zero): check that the microphone is not muted")
+    # The microphone's own response comes out here, once, so that everything below is in terms of
+    # the sound. The run's info carries the calibration; the peak above is the raw recording's,
+    # since clipping is a matter of what the converter saw.
+    mic = MicCalibration.from_info(info)
+    if mic is not None:
+        rec = mic.remove_from(rec, fs_rec)
+    fs = schedule.fs
+    # The stretch of the sweep that passes through the pilot's frequency hides it.
+    seg = next(s for s in schedule.segments if s.kind == "music")
+    hidden = []
+    if spec.pilot_hz > 0:
+        lo, hi = spec.pilot_hz - PILOT_GUARD_HZ, min(spec.pilot_hz + PILOT_GUARD_HZ, spec.f2)
+        if spec.f1 < lo < spec.f2:
+            hidden = [(seg.start / fs + spec.rate * float(np.log(lo / spec.f1)),
+                       seg.start / fs + spec.rate * float(np.log(hi / spec.f1)) + PILOT_TAIL_S)]
+    aligned, hits, clock, pilot = on_playback_clock(rec, fs_rec, schedule, spec.pilot_hz, hidden, "sweep")
     # The sweep alone, as it was played: with a pilot the schedule holds their sum.
     x = _build(fs, spec)[1] if spec.pilot_hz > 0 else schedule.samples[seg.start : seg.start + seg.length]
     tail = int((GAP_S - 0.1) * fs)  # the room's tail after the sweep, stopping short of the closing markers
