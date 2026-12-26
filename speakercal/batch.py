@@ -112,12 +112,12 @@ def plan(songs, out_dir: Path, suffix: str) -> list[Job]:
     return jobs
 
 
-def run_job(left: Correction, right: Correction, job: Job) -> dict:
+def run_job(left: Correction, right: Correction, job: Job, distortion=None, volume_db: float = 0.0) -> dict:
     """Write one corrected copy. Returns {"ok", "message", "info"}; never raises for a bad file."""
     if job.problem:
         return {"ok": False, "message": job.problem, "info": None}
     try:
-        info = export_corrected_wav([left, right], job.song, job.out)
+        info = export_corrected_wav([left, right], job.song, job.out, distortion=distortion, volume_db=volume_db)
     except Exception as err:  # one unreadable file should not stop the rest
         message = str(err) or type(err).__name__
         if "not understood" in message or "RIFF" in message:
@@ -127,7 +127,7 @@ def run_job(left: Correction, right: Correction, job: Job) -> dict:
 
 
 def correct_songs(left: Correction, right: Correction, jobs: list[Job], on_start=None, on_result=None,
-                  should_stop=None) -> list[dict | None]:
+                  should_stop=None, distortion=None, volume_db: float = 0.0) -> list[dict | None]:
     """Run the jobs in order. A job not reached because of a stop has None as its result."""
     results: list[dict | None] = [None] * len(jobs)
     for k, job in enumerate(jobs):
@@ -135,7 +135,7 @@ def correct_songs(left: Correction, right: Correction, jobs: list[Job], on_start
             break
         if on_start is not None:
             on_start(k)
-        results[k] = run_job(left, right, job)
+        results[k] = run_job(left, right, job, distortion, volume_db)
         if on_result is not None:
             on_result(k, results[k])
     return results

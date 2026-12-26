@@ -21,6 +21,9 @@ the recording with what was played.
 - **Sweep.** Plays a logarithmic sine sweep and works out the impulse response: the
   speaker without the room (gated), the timing of reflections, and harmonic
   distortion. The sweep level is capped in the software at -20 dBFS.
+- **Distortion correction.** Measures what the speaker adds of its own in the bass,
+  fits a model of it, and takes it out of a song beforehand. Command line only, and
+  tested in simulation only so far.
 
 The full description is in **`speakercal User Manual.html`** (open it in a browser).
 
@@ -55,8 +58,7 @@ py -3.12 -m venv .venv
 | `docs/`, `tools/` | Source of the manual and the scripts that rebuild it |
 | `speakercal User Manual.html` | The built manual, pictures embedded |
 | `corrections/` | Saved corrections (small files: a gain curve and how it was made) |
-| `screenshots/` | Screenshots of measurement runs |
-| `signal_flow - *.html` | Diagrams of three hardware setups that were considered |
+| `signal_flow - USB microphone.html` | Diagram of the hardware setup |
 
 ## Not in the repository
 

@@ -32,11 +32,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .apo import DELAY_MARK, device_pattern, graphic_eq_gain
+from .apo import device_pattern, graphic_eq_gain
 
 ON, BYPASS, OFF, ABSENT = "on", "bypass", "off", "absent"
 MAIN_MARK = "# Speaker correction for Equalizer APO"
 BYPASS_MARK = "# Speaker correction bypass for Equalizer APO"
+# In corrections exported on 25 and 26 December 2026 that corrected timing too: the delay in ms follows.
+DELAY_MARK = "# It corrects timing as well as level, and delays the sound by"
 _INCLUDE = re.compile(r"^(\s*)(#\s*)?Include:\s*(.+?)\s*$", re.IGNORECASE)
 
 

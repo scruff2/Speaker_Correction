@@ -42,10 +42,9 @@ from scipy.signal import butter, hilbert, sosfiltfilt
 from .correct import flatness_db, log_grid, smooth_fractional_octave, smoothed_response_db
 from .mic_cal import MicCalibration, mic_title
 from .music import build_music_schedule
-from .pilot import MAX_LEVEL_SPAN_DB, PilotTrack, remove_pilot, track_pilot
+from .pilot import PilotTrack, remove_pilot, track_pilot
 from .signals import MarkerSpec, Schedule, db_to_lin, lin_to_db
 from .sync import ClockFit, MarkerHits, find_markers, fit_clock, retime, sinc_interp
-from .waveform import PRE_S, WaveformMatch, cut_out, waveform_match
 
 MAX_SWEEP_DBFS = -20.0  # no sweep is built above this level
 DEFAULT_SWEEP_DBFS = -30.0
@@ -244,8 +243,6 @@ class SweepReport:
     tilt_us_per_s: float = 0.0  # how far the direct sound's arrival slides through the sweep
     step_us: float = 0.0  # largest jump in arrival between the lower and the upper bands
     pilot: PilotTrack | None = None  # the timing pilot as it was found, if the run had one
-    match: WaveformMatch | None = None  # the microphone's waveform against the source, with the room
-    match_gated: WaveformMatch | None = None  # the same, counting only what arrives inside the gate
 
     def timing_steps(self) -> list[dict]:
         """The single-sample steps the pilot found, each with the sweep frequency it fell at (None: outside the sweep)."""
@@ -284,8 +281,6 @@ class SweepReport:
             "gate_ms": self.gate_ms, "valid_from_hz": self.valid_from_hz,
             "band_hz": [float(self.band[0]), float(self.band[1])],
             "flatness_db": self.flatness(),
-            "waveform_match": self.match.correlation, "waveform_residual_db": self.match.residual_db,
-            "waveform_inverted": self.match.inverted, "waveform_match_gated": self.match_gated.correlation,
             "hd2_1k_db": self.hd_at(2, 1000.0), "hd3_1k_db": self.hd_at(3, 1000.0), "thd_1k_db": thd_1k,
             "rec_peak_dbfs": float(lin_to_db(self.rec_peak)),
             "clipped": bool(self.rec_peak >= 0.999),
@@ -358,19 +353,8 @@ def gated_response_db(report_or_ir, i0: int, fs: int, gate_ms: float) -> tuple[n
     return db, float(valid_from)
 
 
-def sweep_match(ir_full: np.ndarray, i0: int, fs: int, band: tuple[float, float], gate_ms: float | None = None) -> WaveformMatch:
-    """The waveform match of a sweep's impulse response: with the room, or only what arrives inside a gate."""
-    if gate_ms is None:
-        x = cut_out(ir_full, i0, fs)
-    else:
-        pre, length = int(round(PRE_S * fs)), max(8, int(round(gate_ms * 1e-3 * fs)))
-        x = np.roll(ir_full, pre - i0)[: pre + length] * _window(pre + length, pre, pre // 2, length, max(2, length // 3))
-    return waveform_match(x, fs, band, at=int(round(PRE_S * fs)))
-
-
 def on_playback_clock(rec: np.ndarray, fs_rec: int, schedule: Schedule, pilot_hz: float = 0.0,
                       hidden: list[tuple[float, float]] = (), what: str = "sweep",
-                      max_level_span_db: float = MAX_LEVEL_SPAN_DB,
                       ) -> tuple[np.ndarray, MarkerHits, ClockFit, PilotTrack | None]:
     """A recording put back on the clock it was played by, with the timing pilot taken out.
 
@@ -407,8 +391,7 @@ def on_playback_clock(rec: np.ndarray, fs_rec: int, schedule: Schedule, pilot_hz
             return clock.offset_s + clock.ratio * t_play
 
         pilot = track_pilot(rec, fs_rec, pilot_hz, (to_rec(span[0]), to_rec(span[1])),
-                            [(to_rec(a), to_rec(b)) for a, b in hidden], quiet_until=to_rec(0.0) - 0.05,
-                            max_level_span_db=max_level_span_db)
+                            [(to_rec(a), to_rec(b)) for a, b in hidden], quiet_until=to_rec(0.0) - 0.05)
         if pilot.found and pilot.steady:
             clock = _clock_with_steps(hits, pilot, fs_rec)
         if pilot.found and pilot.steady and pilot.steps:
@@ -607,7 +590,6 @@ def analyze_sweep(schedule: Schedule, spec: SweepSpec, rec: np.ndarray, fs_rec: 
         hd_f=hd_f, hd_db=hd_db, thd_db=thd_db, hd_noise_db=hd_noise_db,
         explained_pct=explained, snr_db=snr_db, rec_peak=rec_peak, band=band, info=dict(info or {}),
         tilt_us_per_s=tilt_us_per_s, step_us=step_us, pilot=pilot,
-        match=sweep_match(ir_full, i0, fs, band), match_gated=sweep_match(ir_full, i0, fs, band, gate_ms),
     )
 
 
@@ -636,7 +618,6 @@ def regate(report: SweepReport, gate_ms: float) -> None:
     swept = (report.grid >= report.spec.f1 * 1.2) & (report.grid <= report.spec.f2 / 1.05)
     report.gated_db = np.where(swept, db, np.nan)
     report.gate_ms, report.valid_from_hz = float(gate_ms), valid_from
-    report.match_gated = sweep_match(report.ir_full, report.i0, report.fs, report.band, gate_ms)
 
 
 def save_sweep_capture(folder: Path, spec: SweepSpec, fs: int, rec: np.ndarray, fs_rec: int,

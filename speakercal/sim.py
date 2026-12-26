@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.interpolate import CubicSpline
-from scipy.signal import butter, resample_poly, sosfilt
+from scipy.signal import butter, lfilter, resample_poly, sosfilt
 
 
 @dataclass
@@ -111,3 +111,36 @@ def simulate_chain(
 
     truth = SimTruth(offset_s, ratio, ppm, dropout_at_s, dropout_samples if dropout_at_s is not None else 0)
     return rec, truth
+
+
+def panel_speaker(x: np.ndarray, fs: int, f0: float = 48.0, q: float = 1.1, force=(1.0, -3.0), stiffness=(0.5, 5.0),
+                  crossover_hz: float = 1500.0, rounds: int = 60) -> np.ndarray:
+    """A panel (or cone) that distorts, by its equation of motion rather than by a formula for distortion.
+
+        d'' + (w0/q) d' + w0^2 (d + s1 d^2 + s2 d^3) = w0^2 x (1 + b1 d + b2 d^2)
+
+    d is the movement, in units of what a steady full-scale signal would give.
+    `force` (b1, b2) is how the magnets' pull changes along the way,
+    `stiffness` (s1, s2) how the suspension does. The sound is the
+    acceleration. Solved by repeated substitution, which takes in every order
+    of distortion, not only the second and third. Above `crossover_hz` a separate
+    tweeter plays, without distortion.
+    """
+    whole, x = x, lfilter(*butter(2, crossover_hz, fs=fs), x)
+    treble = whole - x
+    w0 = 2.0 * np.pi * f0
+    k = 2.0 * fs
+    # Bilinear transform of 1 / (s^2/w0^2 + s/(w0 q) + 1).
+    a = np.array([k * k / w0**2 + k / (w0 * q) + 1.0, 2.0 - 2.0 * k * k / w0**2, k * k / w0**2 - k / (w0 * q) + 1.0])
+    d = np.zeros_like(x)
+    for _ in range(rounds):
+        push = x * (1.0 + force[0] * d + force[1] * d * d) - stiffness[0] * d * d - stiffness[1] * d**3
+        new = lfilter(np.array([1.0, 2.0, 1.0]) / a[0], a / a[0], push)
+        done = float(np.max(np.abs(new - d))) < 1e-9 * max(float(np.max(np.abs(new))), 1e-30)
+        d = new
+        if done:
+            break
+    else:
+        raise ValueError("the simulated panel does not settle: the signal is too large for it")
+    # Acceleration over w0^2, from the same transform: the push less the restoring and damping forces.
+    return treble + lfilter(np.array([1.0, -2.0, 1.0]) * (k * k / w0**2) / a[0], a / a[0], push)

@@ -14,10 +14,6 @@ filter that brings that response to a flat target inside a chosen band:
 
 Only the magnitude of the response is corrected this way. Late reverberation
 and the repeatable non-linear remainder are not touched.
-
-A correction can hold a timing filter instead (`design_timing_correction`, see
-`waveform.py`). It corrects level and timing together, so that the waveform at
-the microphone comes closer to the source, at the price of a fixed delay.
 """
 from __future__ import annotations
 
@@ -31,7 +27,6 @@ from scipy.fft import irfft, rfft, rfftfreq
 from scipy.io import wavfile
 from scipy.signal import fftconvolve
 
-from .waveform import FILTER_HZ, PRE_S, Timing, WaveformMatch, cut_out, design_timing, waveform_match
 
 GRID_LO, GRID_HI, GRID_PER_OCTAVE = 20.0, 20000.0, 48
 FADE_OCTAVES = 0.5  # the correction fades out over this much beyond each band edge
@@ -120,22 +115,11 @@ class Correction:
     # The microphone calibration the run was analysed with, e.g. "7226051.txt (0 deg)". Empty: none,
     # so the microphone's own response is part of what the correction corrects.
     mic: str = ""
-    # The filter itself, when it corrects timing as well as level. gain_db is then its smoothed gain,
-    # for display and for equalisers that have no other way. None: minimum phase, from gain_db.
-    timing: Timing | None = None
-
-    @property
-    def delay_s(self) -> float:
-        """How much later everything comes out of the filter."""
-        return self.timing.delay_s if self.timing is not None else 0.0
 
     @property
     def peak_gain_db(self) -> float:
-        """The filter's largest gain at any frequency, fine structure included."""
-        if self.timing is None:
-            return float(np.max(self.gain_db))
-        r = np.abs(self.timing.response_at(np.arange(1.0, FILTER_HZ)))
-        return float(20.0 * np.log10(np.max(r)))
+        """The filter's largest gain at any frequency."""
+        return float(np.max(self.gain_db))
 
     @property
     def name(self) -> str:
@@ -145,8 +129,7 @@ class Correction:
     def title(self) -> str:
         """How the correction is listed: its label if it has one, then when it was made."""
         when = self.created[:16] if self.created else self.name
-        what = f", timing {self.timing.name}" if self.timing is not None else ""
-        return f"{self.label}{what}  ({when})" if self.label else f"{self.name}{what}"
+        return f"{self.label}  ({when})" if self.label else self.name
 
     def describe(self) -> str:
         """A few lines on what the correction is and where it came from."""
@@ -162,8 +145,6 @@ class Correction:
             f"{flatness_db(self.f, self.predicted_db, self.band):.1f} dB rms predicted"
             + ("" if self.prediction_is_exact else " (older file: reads too well)"),
         ]
-        if self.timing is not None:
-            lines.append(f"corrects timing too, window {self.timing.name}; delays the sound by {1e3 * self.delay_s:.0f} ms")
         return "\n".join(lines)
 
     def write(self, path: Path) -> Path:
@@ -177,10 +158,8 @@ class Correction:
         return np.interp(np.log(fr), np.log(self.f), self.gain_db, left=0.0, right=0.0)
 
     def power_gain_at(self, freqs: np.ndarray) -> np.ndarray:
-        """The filter's gain as a power ratio, with the fine structure a timing filter has."""
-        if self.timing is None:
-            return 10.0 ** (self.gain_at(freqs) / 10.0)
-        return np.abs(self.timing.response_at(freqs)) ** 2
+        """The filter's gain as a power ratio."""
+        return 10.0 ** (self.gain_at(freqs) / 10.0)
 
     @property
     def prediction_is_exact(self) -> bool:
@@ -203,23 +182,16 @@ class Correction:
         return self.before_db + self.gain_db
 
     def fir(self, fs: int) -> np.ndarray:
-        """The filter at one sample rate. It delays the sound by `delay_s`."""
-        if self.timing is not None:
-            return self.timing.fir(fs)
+        """The filter at one sample rate. It adds no delay."""
         return minimum_phase_fir(self.f, self.gain_db, fs)
 
     def apply(self, x: np.ndarray, fs: int) -> np.ndarray:
-        """Filter a signal (samples in rows, channels in columns if 2-D). Same length out.
-
-        A timing filter's delay is taken off again, so the result lines up
-        with the original.
-        """
+        """Filter a signal (samples in rows, channels in columns if 2-D). Same length out."""
         h = self.fir(fs)
-        d = int(round(self.delay_s * fs))
         x = np.asarray(x, dtype=np.float64)
         if x.ndim == 1:
-            return fftconvolve(x, h)[d : d + len(x)]
-        return np.stack([fftconvolve(x[:, c], h)[d : d + len(x)] for c in range(x.shape[1])], axis=1)
+            return fftconvolve(x, h)[: len(x)]
+        return np.stack([fftconvolve(x[:, c], h)[: len(x)] for c in range(x.shape[1])], axis=1)
 
     def apply_within(self, x: np.ndarray, fs: int, ceiling: float) -> tuple[np.ndarray, float]:
         """Filter, then turn the result down if its peak would pass `ceiling`. Returns (signal, trim in dB <= 0)."""
@@ -230,12 +202,9 @@ class Correction:
         return y * (ceiling / peak), float(20.0 * np.log10(ceiling / peak))
 
     def meta(self) -> dict:
-        m = {"band": [float(self.band[0]), float(self.band[1])], "max_boost_db": self.max_boost_db,
+        return {"band": [float(self.band[0]), float(self.band[1])], "max_boost_db": self.max_boost_db,
              "max_cut_db": self.max_cut_db, "fraction": self.fraction, "target_db": self.target_db,
              "source": self.source, "created": self.created, "label": self.label, "mic": self.mic}
-        if self.timing is not None:
-            m["timing"] = {"periods": self.timing.periods, "delay_s": self.timing.delay_s, "length_s": self.timing.length_s}
-        return m
 
     def arrays(self) -> dict:
         """What a capture or a correction file stores."""
@@ -243,8 +212,6 @@ class Correction:
                "corr_meta": json.dumps(self.meta())}
         if self.after_db is not None:
             out["corr_after_db"] = self.after_db
-        if self.timing is not None:
-            out["corr_response"] = self.timing.response
         return out
 
     def save(self, folder: Path) -> Path:
@@ -258,15 +225,17 @@ class Correction:
     @staticmethod
     def from_arrays(d, path: str = "") -> "Correction":
         m = json.loads(str(d["corr_meta"]))
+        if "timing" in m:
+            # Made between 25 and 26 December 2026. Its curve alone would not be the correction it was.
+            raise ValueError("this is a timing correction, which speakercal no longer makes or uses: design a new one")
         keys = d.files if hasattr(d, "files") else d.keys()
         after = np.asarray(d["corr_after_db"], dtype=np.float64) if "corr_after_db" in keys else None
-        timing = Timing(np.asarray(d["corr_response"]), **m["timing"]) if "timing" in m else None
         return Correction(
             f=np.asarray(d["corr_f"], dtype=np.float64), gain_db=np.asarray(d["corr_gain_db"], dtype=np.float64),
             before_db=np.asarray(d["corr_before_db"], dtype=np.float64), band=tuple(m["band"]),
             max_boost_db=m["max_boost_db"], max_cut_db=m["max_cut_db"], fraction=m["fraction"],
             target_db=m["target_db"], source=m.get("source", ""), created=m.get("created", ""), path=path, label=m.get("label", ""),
-            after_db=after, mic=m.get("mic", ""), timing=timing,
+            after_db=after, mic=m.get("mic", ""),
         )
 
     @staticmethod
@@ -339,64 +308,13 @@ def design_correction(f: np.ndarray, h: np.ndarray, band: tuple[float, float] = 
     return c
 
 
-def design_timing_correction(ir_full: np.ndarray, i0: int, fs: int, periods: float, band: tuple[float, float] = (200.0, 8000.0),
-                             max_boost_db: float = 6.0, max_cut_db: float = 24.0, fraction: int = 6,
-                             source: str = "", label: str = "", mic: str = "") -> Correction:
-    """Design a correction of level and timing together from a sweep's impulse response.
-
-    `i0` is the index of the direct sound. `periods` is the window: how many
-    periods of each frequency are taken as belonging to the sound, or
-    waveform.WHOLE_ROOM for everything measured. See waveform.py for what a
-    long window costs away from the microphone.
-    """
-    if band[1] <= band[0]:
-        raise ValueError("the band's high limit must be above its low limit")
-    weight = band_weight(np.maximum(np.arange(int(FILTER_HZ) + 1, dtype=np.float64), 1e-3), band)
-    timing = design_timing(ir_full, i0, fs, band, weight, periods, max_boost_db, max_cut_db)
-    f = np.arange(1.0, FILTER_HZ)
-    h = np.abs(rfft(cut_out(ir_full, i0, fs), fs))[1 : len(f) + 1]
-    grid, before = smoothed_response_db(f[: len(h)], h, fraction)
-    # The window sees the speaker and part of the room; the ear judges the tone with all of it. So the
-    # level is evened out as in the other design, on what the filter so far leaves. The timing stays.
-    # Twice, because the limit on boost takes back some of the first round.
-    k = slice(1, len(h) + 1)
-    inb = (f[: len(h)] >= band[0]) & (f[: len(h)] <= band[1])
-    share = (1.0 / f[: len(h)])[inb] / np.sum(1.0 / f[: len(h)][inb])  # every octave counts equally
-    for _ in range(2):
-        gain = np.abs(timing.response[k])
-        level = np.interp(np.log(f[: len(h)]), np.log(grid), smoothed_response_db(f[: len(h)], gain * h, fraction)[1])
-        gain_db = 20.0 * np.log10(gain) + (float(np.sum(level[inb] * share)) - level) * weight[k]
-        gain_db = np.clip(gain_db, -abs(max_cut_db), abs(max_boost_db))
-        timing.response[k] *= 10.0 ** (gain_db / 20.0) / gain
-    gain = 10.0 * np.log10(smooth_fractional_octave(f, np.abs(timing.response_at(f)) ** 2, grid, fraction))
-    gain = np.where(band_weight(grid, band) > 0, gain, 0.0)
-    c = Correction(
-        f=grid, gain_db=gain, before_db=before, band=(float(band[0]), float(band[1])),
-        max_boost_db=float(abs(max_boost_db)), max_cut_db=float(abs(max_cut_db)), fraction=int(fraction),
-        target_db=float(np.median(before[(grid >= band[0]) & (grid <= band[1])])), source=source,
-        created=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), label=label, mic=mic, timing=timing,
-    )
-    c.after_db = predict_response_db(c, f[: len(h)], h)
-    return c
-
-
-def predict_match(correction: Correction, ir_full: np.ndarray, i0: int, fs: int, band: tuple[float, float]) -> WaveformMatch:
-    """The waveform match `correction` should give on a chain with this impulse response, room included.
-
-    Applied to the sweep it was designed from, it reads too well for a long
-    window: that sweep's own noise and chance details were corrected as well.
-    Applied to another sweep it is a fair test.
-    """
-    y = fftconvolve(cut_out(ir_full, i0, fs), correction.fir(fs))
-    return waveform_match(y, fs, band, at=int(round(PRE_S * fs)) + int(round(correction.delay_s * fs)))
-
-
 def predict_response_db(correction: Correction, f: np.ndarray, h: np.ndarray) -> np.ndarray:
     """The smoothed response `correction` should give on a chain whose response is `h`, on the grid."""
     return smoothed_response_db(f, h, correction.fraction, applied=correction)[1]
 
 
-def export_corrected_wav(correction, src: Path, dst: Path, ceiling_dbfs: float = -0.3) -> dict:
+def export_corrected_wav(correction, src: Path, dst: Path, ceiling_dbfs: float = -0.3, distortion=None,
+                         volume_db: float = 0.0) -> dict:
     """Write a corrected copy of a WAV file at the file's own rate.
 
     `correction` is one Correction, applied to every channel, or a sequence
@@ -407,6 +325,11 @@ def export_corrected_wav(correction, src: Path, dst: Path, ceiling_dbfs: float =
     ceiling. All channels are turned down by the same amount, so the balance
     between them is not changed. 16-bit files are written as 16-bit with
     triangular dither.
+
+    `distortion` is a DistortionModel for each channel. It comes last, and
+    after the turning down, because it holds for the level that reaches the
+    speaker. `volume_db` is how much higher the volume control will be than
+    when those models were measured.
     """
     sr, data = wavfile.read(str(src))
     per_channel = None if isinstance(correction, Correction) else list(correction)
@@ -433,6 +356,20 @@ def export_corrected_wav(correction, src: Path, dst: Path, ceiling_dbfs: float =
     if peak > ceiling:
         trim_db = float(20.0 * np.log10(ceiling / peak))
         y = y * (ceiling / peak)
+    went = None
+    if distortion is not None:
+        if len(distortion) != n_ch:
+            raise ValueError(f"{len(distortion)} distortion models were given for a file with {n_ch} channels")
+        clean = y if y.ndim == 2 else y[:, None]
+        for _ in range(4):
+            done = [m.apply(clean[:, k], sr, volume_db) for k, m in enumerate(distortion)]
+            z, went = np.stack([d[0] for d in done], axis=1), [d[1] for d in done]
+            peak = float(np.max(np.abs(z))) if z.size else 0.0
+            if peak <= ceiling:
+                break
+            step = 0.999 * ceiling / peak
+            clean, trim_db = clean * step, trim_db + float(20.0 * np.log10(step))
+        y = z if y.ndim == 2 else z[:, 0]
     if data.dtype in (np.int16, np.uint8):
         rng = np.random.default_rng(0)
         dither = rng.random(y.shape) - rng.random(y.shape)  # triangular, 2 LSB peak to peak
@@ -447,4 +384,4 @@ def export_corrected_wav(correction, src: Path, dst: Path, ceiling_dbfs: float =
             "seconds": len(x) / sr, "trim_db": trim_db,
             "peak_before_dbfs": float(20 * np.log10(max(before_peak, 1e-12))),
             "peak_after_dbfs": float(20 * np.log10(max(float(np.max(np.abs(y))), 1e-12))),
-            "bits": int(out.dtype.itemsize * 8), "path": str(dst)}
+            "bits": int(out.dtype.itemsize * 8), "path": str(dst), "distortion": went}

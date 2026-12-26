@@ -46,10 +46,6 @@ SMOOTH_S = 0.25  # what changes more slowly than this is wander, and is followed
 MAX_ODD_JUMPS = 2  # more jumps than this that are not a whole sample: the pilot is not standing still
 MAX_SCATTER_CYCLES = 0.1  # nor if what is left after steps and wander scatters by more than this (8 us at 12 kHz)
 MAX_LEVEL_SPAN_DB = 6.0  # nor if its level moves by more than this: the paths to the microphone are changing
-# While a song plays the level moves with nothing moving in the room: the speaker turns itself down in loud
-# passages, and the pilot with it. (JBL PartyBox, 2026-12-25: 6.2 dB in both runs, with no odd jump and 0.4 us
-# of scatter.) A microphone being moved still shows in the jumps and the scatter.
-MAX_LEVEL_SPAN_MUSIC_DB = 12.0
 
 
 @dataclass

@@ -294,3 +294,13 @@ def test_the_window_lists_every_correction_and_changes_to_the_chosen_one(tmp_pat
     assert w.state.state == ON and read_state(cfg).stem == "JBL_far"
     w.deleteLater()
     assert app is not None
+
+
+def test_an_installed_timing_correction_keeps_its_delay_in_the_bypass(tmp_path):
+    # speakercal no longer makes these, but one exported in December 2026 may still be installed.
+    cfg, _, _ = installed(tmp_path)
+    main = cfg / "my_room" / "my_room.txt"
+    first, rest = main.read_bytes().split(b"\r\n", 1)
+    main.write_bytes(first + b"\r\n# It corrects timing as well as level, and delays the sound by 20 ms\r\n" + rest)
+    st = read_state(cfg)
+    assert st.delay_ms == 20.0 and "Delay: 20 ms" in bypass_text(st)

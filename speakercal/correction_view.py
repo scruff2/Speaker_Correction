@@ -28,11 +28,6 @@ def same_correction(a: Correction | None, b: Correction | None) -> bool:
     """Whether two corrections hold the same curve (one may be a saved copy of the other)."""
     if a is None or b is None:
         return False
-    if (a.timing is None) != (b.timing is None):
-        return False
-    if a.timing is not None and (a.timing.periods != b.timing.periods
-                                 or not np.array_equal(a.timing.response, b.timing.response)):
-        return False
     return len(a.gain_db) == len(b.gain_db) and bool(np.allclose(a.gain_db, b.gain_db, atol=1e-9))
 
 

@@ -103,7 +103,7 @@
     <li><a href="#trouble">Troubleshooting</a></li>
     <li><a href="#music">Music run mode</a></li>
     <li><a href="#sweep">Sweep mode</a></li>
-    <li><a href="#match">Song match mode</a></li>
+    <li><a href="#distortion">Distortion correction</a></li>
     <li><a href="#limits">Current limits</a></li>
   </ol>
 </nav>
@@ -117,9 +117,8 @@
   <tr><td>Play a song and see how closely the recording follows it</td><td>Music run mode</td><td><a href="#music-run">Making a music run</a></td></tr>
   <tr><td>Find out how much of the difference is room, noise or possible distortion</td><td>Music run mode, two passes</td><td><a href="#music-split">Splitting the residual</a></td></tr>
   <tr><td>Flatten the frequency response and write a corrected copy of a song</td><td>Music run mode, Correction group</td><td><a href="#music-correct">Applying a correction</a></td></tr>
-  <tr><td>See how close the microphone's waveform is to the source, and bring it closer</td><td>Sweep mode</td><td><a href="#waveform">Matching the waveform</a></td></tr>
   <tr><td>See the speaker without the room, find reflections, or measure harmonic distortion</td><td>Sweep mode</td><td><a href="#sweep">Section 16</a></td></tr>
-  <tr><td>Test whether the microphone picks up the same waveform as the file, pass or fail</td><td>Song match mode</td><td><a href="#match">Section 17</a></td></tr>
+  <tr><td>Measure a speaker's own distortion and take it out of a song beforehand</td><td>Command line, <code>distortion</code></td><td><a href="#distortion">Section 17</a></td></tr>
 </table></div>
 
 <h2 id="overview">1. Overview</h2>
@@ -221,10 +220,10 @@
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.scope_ui</code></pre>
 <p>On the measuring laptop there is also a <b>speakercal</b> shortcut on the Desktop, which does the same without a console window. It can be pinned to the taskbar or the Start menu from its right-click menu. The shortcut points at this project folder, so it stops working if the folder is moved or renamed; the icon itself is <code>speakercal\speakercal.ico</code>, drawn by <code>tools\make_icon.py</code>.</p>
 <p>To open it without a console window from the command line, use <code>pythonw.exe</code> in place of <code>python.exe</code>. To open a saved capture directly:</p>
-<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.scope_ui --load "captures\sync_20261219_104024.npz"</code></pre>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.scope_ui --load "captures\sync_YYYYMMDD_HHMMSS.npz"</code></pre>
 <div class="scroll"><table>
   <tr><th>Option</th><th>Meaning</th></tr>
-  <tr><td><code>--mode clock</code> or <code>--mode music</code></td><td>The mode to start in. Without it the program starts in clock synchronization mode.</td></tr>
+  <tr><td><code>--mode clock</code>, <code>--mode music</code> or <code>--mode sweep</code></td><td>The mode to start in. Without it the program starts in clock synchronization mode.</td></tr>
   <tr><td><code>--load FILE</code></td><td>Open a saved capture. The mode follows the file. A long music capture takes a while to appear, because it is analysed again as it loads.</td></tr>
   <tr><td><code>--lower coherence</code> or <code>--lower sweep</code></td><td>Music run mode: what the lower-left plot shows at start. <code>sweep</code> is the residual against model length.</td></tr>
   <tr><td><code>--size W H</code></td><td>Window size. Without it the window is fitted to the screen.</td></tr>
@@ -261,7 +260,7 @@
   <figcaption>The front panel in clock synchronization mode after a real acquisition: laptop speakers recorded by the fifine USB microphone.</figcaption>
 </figure>
 <ol class="keyed">
-  <li><b>Mode.</b> Clock synchronization (this section), Music run (section 15), Sweep (section 16) or Song match (section 17). The Devices group is shared; everything below it, the plots and the readouts change with the mode.</li>
+  <li><b>Mode.</b> Clock synchronization (this section), Music run (section 15) or Sweep (section 16). The Devices group is shared; everything below it, the plots and the readouts change with the mode.</li>
   <li><b>Devices.</b> Output device, output channel, input device, and exclusive mode.</li>
   <li><b>Stimulus.</b> Sample rate, number and spacing of markers, tone frequency and levels.</li>
   <li><b>Acquire.</b> SINGLE plays and records. Simulated chain needs no hardware. Load capture reopens a saved run.</li>
@@ -576,8 +575,6 @@
 <div class="scroll"><table>
   <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
   <tr><td><code>--capture</code></td><td>required</td><td>The music or sweep capture to design from</td></tr>
-  <tr><td><code>--timing</code></td><td>none</td><td>Sweep captures only: correct timing as well as level, with a window of this many periods, or <code>room</code> for the whole room. See <a href="#waveform">Matching the waveform</a>.</td></tr>
-  <tr><td><code>--check</code></td><td>none</td><td>Another sweep of the same speaker. The waveform match the correction should give on it is reported.</td></tr>
   <tr><td><code>--song</code></td><td>none</td><td>WAV file to write a corrected copy of. Without it, only the correction is saved.</td></tr>
   <tr><td><code>--out</code></td><td><code>corrected\&lt;name&gt; (corrected).wav</code></td><td>Where to write the corrected song</td></tr>
   <tr><td><code>--band</code></td><td>200 8000</td><td>Band to correct, Hz</td></tr>
@@ -599,20 +596,16 @@
   <tr><td><code>--out</code>, <code>--in</code>, <code>--channel</code>, <code>--shared</code>, <code>--sim</code></td><td></td><td>As for the other commands</td></tr>
   <tr><td><code>--cal</code></td><td>auto</td><td>Microphone calibration: <code>auto</code> (a UMIK's 0-degree file from the <code>Microphone</code> folder, none for another microphone), <code>none</code>, <code>0</code>, <code>90</code>, or the path of a file. The <code>music</code> command takes the same option. See <a href="#mic-cal">Microphone calibration</a>.</td></tr>
 </table></div>
-<h3>Song match</h3>
-<p>This plays a passage of a song, compares the recording with the file, and prints PASS or FAIL. It is the command-line form of <a href="#match">Song match mode</a>, section 17. For a Bluetooth speaker, calibrated for the whole room:</p>
-<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli match "C:\path\song.wav" --start 40 --calibrate room --lead-in 10 --out JBL</code></pre>
+<h3>Distortion</h3>
+<p>Measures a speaker's own distortion, fits the model that cancels it, and plays the test again corrected. <a href="#distortion">Section 17</a> explains what it does and how to set the volume. For the left speaker on the receiver:</p>
+<pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli distortion --out RR2160 --channel 0 --level -20</code></pre>
 <div class="scroll"><table>
   <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
-  <tr><td><code>--start</code>, <code>--dur</code></td><td>30, 15</td><td>The passage: where it starts and its length, s</td></tr>
-  <tr><td><code>--peak</code></td><td>&minus;6</td><td>Level of its largest peak, dBFS. It is held to &minus;1 at most.</td></tr>
-  <tr><td><code>--calibrate</code></td><td>none</td><td>Sweep first and correct: the timing window in periods, or <code>room</code></td></tr>
-  <tr><td><code>--no-plain</code></td><td>off</td><td>With <code>--calibrate</code>: leave out the uncorrected passage</td></tr>
-  <tr><td><code>--hold</code></td><td>none</td><td>With <code>--calibrate</code>: play the corrected passage again this many minutes after the sweep, for example <code>--hold 1 5 15 30</code>, then sweep once more. Shows <a href="#match-hold">how long a calibration lasts</a>.</td></tr>
-  <tr><td><code>--chirps</code></td><td>none</td><td>With <code>--calibrate</code>: calibrate with this many 2 s chirps in pauses of the passage (4 is a good number), then test, following the air. Goes with <code>--passes</code> (2 calibration passes), <code>--later</code> (test again after 5 minutes; 0: not) and <code>--cancel-error</code> (off). See <a href="#match-chirps">Chirps inside the song</a>.</td></tr>
-  <tr><td><code>--max-boost</code>, <code>--sweep-level</code></td><td>6, &minus;30</td><td>Largest boost of the correction, dB; level of the sweep, dBFS (above &minus;20 is refused)</td></tr>
-  <tr><td><code>--band</code>, <code>--pass-mark</code></td><td>50 8000, 0.95</td><td>What is compared and corrected, Hz; the match to reach</td></tr>
-  <tr><td><code>--lead-in</code>, <code>--cal</code>, <code>--out</code>, <code>--in</code>, <code>--channel</code>, <code>--shared</code>, <code>--sim</code></td><td></td><td>As for the sweep. <code>--shared</code> is refused together with <code>--calibrate</code>.</td></tr>
+  <tr><td><code>--level</code></td><td>&minus;26</td><td>Peak level of the test, dBFS. Above &minus;20 is refused.</td></tr>
+  <tr><td><code>--dur</code></td><td>10</td><td>Length of the sweep, s. The whole test takes about 18 s more.</td></tr>
+  <tr><td><code>--model</code></td><td>none</td><td>Test a saved model instead of fitting a new one, for example at another level</td></tr>
+  <tr><td><code>--label</code>, <code>--save</code></td><td>Left or Right, <code>corrections\</code></td><td>What the model is for, and the folder it goes to</td></tr>
+  <tr><td><code>--lead-in</code>, <code>--cal</code>, <code>--out</code>, <code>--in</code>, <code>--channel</code>, <code>--shared</code>, <code>--sim</code></td><td></td><td>As for the sweep. <code>--sim</code> tests a simulated panel, without sound.</td></tr>
 </table></div>
 <h3>Stereo song with a correction for each speaker</h3>
 <p>Each speaker needs the correction that was measured for it. This writes a corrected copy of a stereo song with the left channel through one correction and the right channel through another:</p>
@@ -627,6 +620,8 @@
   <tr><td><code>--suffix</code></td><td>corrected</td><td>What goes in brackets after the song's name in the new file</td></tr>
   <tr><td><code>--out-dir</code></td><td><code>corrected\</code></td><td>Folder to write to</td></tr>
   <tr><td><code>--out</code></td><td></td><td>An exact file name, for a single song</td></tr>
+  <tr><td><code>--distortion</code></td><td>none</td><td>Two distortion models, left and right: each speaker's <a href="#distortion">distortion</a> is taken out as well</td></tr>
+  <tr><td><code>--volume</code></td><td>0</td><td>With <code>--distortion</code>: how much higher (+) or lower (&minus;) the volume control will be than when the models were measured, dB</td></tr>
 </table></div>
 <p>Each song gets its own level trim, chosen from its own peaks. A file whose name already contains "(corrected" is skipped, so a folder can be given again without correcting anything twice. A file that cannot be read is reported and the rest are still written. Only WAV files are handled; convert FLAC or MP3 to WAV first.</p>
 <h3>Files for Equalizer APO</h3>
@@ -660,11 +655,10 @@
   <tr><td><code>speakercal\music.py</code>, <code>music_ui.py</code></td><td>Music runs and their front panel mode</td></tr>
   <tr><td><code>speakercal\separate.py</code></td><td>Splitting the residual: model-length sweep and repeat passes</td></tr>
   <tr><td><code>speakercal\correct.py</code></td><td>Linear correction: design, filter, corrected WAV</td></tr>
-  <tr><td><code>speakercal\waveform.py</code></td><td>Waveform match, and the filter that corrects timing as well as level</td></tr>
-  <tr><td><code>speakercal\match.py</code>, <code>match_ui.py</code></td><td>Song match: calibrate, play, compare, and its front panel mode</td></tr>
+  <tr><td><code>speakercal\distortion.py</code></td><td>Distortion correction: the test, the model, and its use on a signal</td></tr>
   <tr><td><code>tests\</code></td><td>Automated tests against the simulator</td></tr>
-  <tr><td><code>captures\</code></td><td>Saved runs, named <code>sync_YYYYMMDD_HHMMSS.npz</code> and <code>music_YYYYMMDD_HHMMSS.npz</code></td></tr>
-  <tr><td><code>corrections\</code></td><td>Saved corrections, named <code>correction_YYYYMMDD_HHMMSS.npz</code></td></tr>
+  <tr><td><code>captures\</code></td><td>Saved runs, named <code>sync_</code>, <code>music_</code>, <code>sweep_</code> or <code>distortion_YYYYMMDD_HHMMSS.npz</code>.</td></tr>
+  <tr><td><code>corrections\</code></td><td>Saved corrections, named <code>correction_YYYYMMDD_HHMMSS.npz</code>, and distortion models, named <code>distortion_YYYYMMDD_HHMMSS.npz</code></td></tr>
   <tr><td><code>corrected\</code></td><td>Corrected copies of songs. The original files are never changed.</td></tr>
   <tr><td><code>docs\</code>, <code>tools\</code></td><td>Source of this manual and the scripts that rebuild it</td></tr>
 </table></div>
@@ -995,7 +989,7 @@
   <tr><td>The text at lower left</td><td>Details of the selected entry: when it was made and from which run, its band, smoothing and limits, and the evenness of the response before and as predicted after. For a corrected run on screen it also gives the level trim.</td></tr>
 </table></div>
 <ul>
-  <li><b>Is the correction only a matter of frequency?</b> Yes, unless it was designed from a sweep with a <a href="#waveform">timing window</a>; its name then says so, and the curve shows only its level part. A level-only correction is one fixed filter per speaker, fully described by this gain curve. The filter is minimum phase, so the phase shift that goes with it follows from the gain and is not a separate adjustment. It does not depend on how loud the music is and it does not change over time.</li>
+  <li><b>Is the correction only a matter of frequency?</b> Yes. A correction is one fixed filter per speaker, fully described by this gain curve. The filter is minimum phase, so the phase shift that goes with it follows from the gain and is not a separate adjustment. It does not depend on how loud the music is and it does not change over time.</li>
   <li><b>Labels.</b> A correction designed from a run made with Channel set to Left or Right is labelled with that name. Earlier ones are listed by file name.</li>
   <li><b>The predicted figure.</b> It is worked out in the order the real chain works: the gain is applied to the measured response as it is, fine structure included, and the result is then smoothed over 1/6 octave like any measurement. Where the correction is steep this is not the same as the smoothed response plus the gain, which reads too flat. The LRS+ left correction falls 8.7 dB between 523 and 578 Hz. Adding the gain after smoothing predicted 0.0 dB rms for that speaker; the figure made in the right order is 0.4 dB rms, and a sweep played through the correction measured 0.4 dB rms. For the right speaker the three figures are 0.55, 0.64 and 0.68 dB rms. A correction saved before the prediction was stored shows the older figure, marked <i>older file: reads too well</i>. Designing it again from its run gives the better figure.</li>
 </ul>
@@ -1038,7 +1032,7 @@
 <div class="tablewrap"><table>
   <tr><th>File in the folder</th><th>What it is</th></tr>
   <tr><td><i>name</i>.txt</td><td>The configuration to include. It picks the filter file for the device's sample rate, and turns everything down by the largest boost (6 dB with the usual limit) so that the boost cannot overload.</td></tr>
-  <tr><td><i>name</i>_44100.wav, _48000, _88200, _96000</td><td>The filter itself at each sample rate, as a stereo impulse response: left channel for the left speaker, right for the right. Each is 171 ms long, or 120 to 900 ms if it <a href="#waveform">corrects timing</a>.</td></tr>
+  <tr><td><i>name</i>_44100.wav, _48000, _88200, _96000</td><td>The filter itself at each sample rate, as a stereo impulse response: left channel for the left speaker, right for the right. Each is 171 ms long.</td></tr>
   <tr><td><i>name</i>_graphic_eq.txt</td><td>The same two curves as a graphic equaliser with 24 points per octave, which works at any sample rate. The main configuration falls back to it at a rate with no filter file. It follows the curves to about 0.1 dB rms; sharp corners are rounded by up to 0.7 dB.</td></tr>
   <tr><td>README.txt</td><td>These steps, with the names filled in.</td></tr>
 </table></div>
@@ -1048,7 +1042,7 @@
   <li><b>speakercal's own runs go around it too,</b> since they use exclusive mode, so an ordinary run still measures the speaker as it is. To measure the corrected result, untick <b>WASAPI exclusive</b> and run a sweep or a music run: Flatness in band should fall to about what the correction predicted. On the LRS+ it measured 0.4 dB rms (left) and 0.7 dB rms (right) against 0.4 and 0.6 predicted. Do not design a new correction from such a run; it would be a correction on top of a correction.</li>
   <li><b>Do not play corrected files through it.</b> That applies the correction twice. With Equalizer APO active, play the originals.</li>
   <li><b>Failures are silent.</b> A Device line that does not match, a mistyped line in config.txt, or a filter file at the wrong sample rate simply leaves the sound uncorrected. The shared-mode measurement above is the check.</li>
-  <li><b>A pair that corrects timing plays late,</b> by 20 to 250 ms depending on its window. The export and its README say by how much. Bypassed in the Live correction window the sound is held back by the same amount, so the music does not jump when switched; Off removes the delay. At a sample rate with no filter file, only the level is corrected.</li>
+  <li><b>Pairs exported on 25 and 26 December 2026 with "timing" in their name</b> also correct timing, which the software no longer does. They keep working where they are installed, and play 20 to 250 ms late. Bypassed in the Live correction window the sound is held back by the same amount, so the music does not jump when switched.</li>
   <li><b>After measuring again,</b> export under the same name and copy the folder over the old one. Equalizer APO reloads files in its config folder when they change.</li>
   <li><b>What has been tried.</b> Equalizer APO 1.4.2 with the RR2160 and the LRS+, on 2026-12-20. Its own test program (Benchmark.exe, which runs the installed configuration on a file with no sound) gave the designed gain to 0.02 dB rms at 44.1, 48, 88.2 and 96 kHz, and left other devices untouched. Sweeps through the speakers with the correction on and off differed by the designed gain and the 6 dB of headroom: level &minus;6.03 and &minus;5.95 dB, and the corrected response within 0.1 dB rms of the prediction. With no correction loaded, the Windows mixer path and exclusive mode measured the same to 0.02 dB rms.</li>
 </ul>
@@ -1200,12 +1194,11 @@
     <tr><td>Level</td><td>Level of the sweep, &minus;60 to &minus;20 dBFS.</td></tr>
     <tr><td>Treble relief</td><td>How much quieter the sweep is above 3 kHz, 0 to 12 dB. It fades in between 1.5 and 3 kHz.</td></tr>
     <tr><td>Gate</td><td>How much of the impulse response after the direct sound counts as the speaker alone, 0.5 to 50 ms. Shaded in yellow on the two upper plots.</td></tr>
-    <tr><td>Band</td><td>The range used for Explained, Flatness and Waveform match, and for a correction designed from the sweep. For a correction, set the low limit as low as the speaker plays well: see <a href="#waveform-band">The low limit of the Band</a>.</td></tr>
+    <tr><td>Band</td><td>The range used for Explained and Flatness, and for a correction designed from the sweep. For a correction, set the low limit as low as the speaker plays well: see <a href="#band-low">The low limit of the Band</a>.</td></tr>
     <tr><td>Timing pilot</td><td>Ticked: a quiet steady tone, 12 kHz at &minus;40 dBFS, plays along with the markers and the sweep, so that single samples lost by the recording device can be found and undone. It is heard as a faint whistle. See <a href="#pilot">Lost samples and the timing pilot</a>. Ticked by default.</td></tr>
     <tr><td>Lead-in</td><td>Time before the first marker, 0.5 to 30 s. Half a second is enough for a wired device. Set 10 s for a Bluetooth speaker, with the Timing pilot ticked: see <a href="#bluetooth">Bluetooth speakers</a>.</td></tr>
     <tr><td>SINGLE, Simulated chain, Load capture...</td><td>As in the other modes. Captures are saved as <code>captures\sweep_....npz</code>.</td></tr>
     <tr><td>Design from this sweep, Max boost</td><td>Designs a correction from the response with the room and puts it in hand for Music run mode, where it can be verified and applied. Max boost starts at 6 dB here.</td></tr>
-    <tr><td>Timing window</td><td>What Design corrects. <i>level only</i>: how loud each frequency is. 4 to 64 <i>periods</i>, or <i>whole room</i>: level and timing together, taking in more or less of the room. See <a href="#waveform">Matching the waveform</a>.</td></tr>
     <tr><td>View corrections...</td><td>Opens the correction viewer.</td></tr>
     <tr><td>Correct songs...</td><td>Opens the <a href="#correct-songs">Correct songs</a> window.</td></tr>
   </table></div>
@@ -1229,8 +1222,6 @@
   <tr><td>Direct sound over noise</td><td>The peak of the direct sound over the noise just ahead of it in the impulse response. <span class="ok">Green</span> from 40 dB, <span class="amber">amber</span> from 25 dB. If it is low, raise Level or lengthen the sweep.</td></tr>
   <tr><td>Flatness in band</td><td>Evenness of the response with the room, as in Music run mode, so the two can be compared.</td></tr>
   <tr><td>Gate; Speaker alone, valid from</td><td>A gate of T milliseconds cannot resolve frequencies below about 1500 / T hertz, so the yellow curve is not drawn below that. A 5 ms gate is valid from 300 Hz.</td></tr>
-  <tr><td>Waveform match: With the room, Inside the gate</td><td>How close the microphone's waveform is to the source, from 0 to 1, where 1 is a perfect copy. In brackets, what is left after the best copy is subtracted. "Inside the gate" counts only what arrives before the gate closes: the speaker without the room. See <a href="#waveform">Matching the waveform</a>.</td></tr>
-  <tr><td>Waveform match: With the correction</td><td>The match with the room that the correction in hand should give on the sweep shown. Grey with "same sweep" when the correction was designed from this very sweep. Otherwise <span class="ok">green</span> if it improves the match, <span class="amber">amber</span> if it does not.</td></tr>
   <tr><td>2nd harmonic, 3rd harmonic, Total</td><td>Distortion at 1 kHz, in dB relative to the fundamental and as a percentage. "at noise" in grey means the figure is within 3 dB of what noise alone would read.</td></tr>
   <tr><td>Noise reads as</td><td>What the noise alone would read as second-harmonic distortion at 1 kHz.</td></tr>
 </table></div>
@@ -1244,63 +1235,9 @@
   <li><b>Checked against known answers.</b> On the simulated chain the response with the room is recovered to within 0.5 dB, the gated response matches the speaker without its reflections to within 0.5 dB, and second-harmonic distortion matches the built-in non-linearity to within 1.5 dB. A correction designed from a sweep agrees with one designed from music to within 0.5 dB rms.</li>
 </ul>
 
-<h3 id="waveform">Matching the waveform</h3>
-<p>A flat response does not yet make the microphone's waveform the same as the source's. The frequencies must also arrive together, and the reflections of the room must not be there. The <b>Waveform match</b> measures how far that has been reached, and a correction designed with a <b>Timing window</b> works on it.</p>
-<p><b>The number</b> is the correlation between the source and what reaches the microphone, inside the Band, after the best single gain and delay. It is worked out from the impulse response, for a source with equal energy in every octave, so it does not depend on a song. Noise and distortion are not in it.</p>
-<div class="tablewrap"><table>
-  <tr><th>Match</th><th>Left over</th><th>Left over, as amplitude</th></tr>
-  <tr><td>0.50</td><td>&minus;1.2 dB</td><td>87%</td></tr>
-  <tr><td>0.71</td><td>&minus;3 dB</td><td>71%</td></tr>
-  <tr><td>0.87</td><td>&minus;6 dB</td><td>50%</td></tr>
-  <tr><td>0.95</td><td>&minus;10 dB</td><td>31%</td></tr>
-  <tr><td>0.99</td><td>&minus;17 dB</td><td>14%</td></tr>
-</table></div>
-<p><b>The timing window</b> sets how much of what arrives counts as belonging to the sound, in periods of each frequency. Four periods are 4 ms at 1 kHz and 20 ms at 200 Hz. The filter turns whatever is inside the window into a single arrival, and evens out the level with all of the room, as the level-only design does.</p>
-<p>These are the figures for the LRS+ sweeps of 2026-12-20 (fifine microphone, listening position, 200 Hz to 8 kHz). The level-only column was also measured through Equalizer APO. The rest is calculated and has not been played on these speakers.</p>
-<div class="tablewrap"><table>
-  <tr><th></th><th>No correction</th><th>Level only</th><th>4 periods</th><th>16 periods</th><th>64 periods</th><th>Whole room</th></tr>
-  <tr><td>Left, match</td><td>0.57</td><td>0.62 (measured 0.62)</td><td>0.86</td><td>0.88</td><td>0.94</td><td>0.99</td></tr>
-  <tr><td>Right, match</td><td>0.55</td><td>0.60 (measured 0.60)</td><td>0.86</td><td>0.89</td><td>0.94</td><td>0.99</td></tr>
-  <tr><td>Delay of the filter, from 200 Hz</td><td></td><td>none</td><td>20 ms</td><td>80 ms</td><td>250 ms</td><td>250 ms</td></tr>
-</table></div>
-<ul>
-  <li><b>Start with 4 periods.</b> Most of the gain is there already, and it comes mostly from the speaker, which goes wherever the microphone goes.</li>
-  <li><b>A long window is right at one spot only.</b> A reflection reaches a point a few centimetres away at another moment, and there the filter adds an echo where it should remove one. Part of that echo comes ahead of the sound, where the ear notices it most. With the whole room taken in, expect a near-perfect match at the microphone and possibly a worse sound at your ears. How far from the microphone each window still helps has not been measured.</li>
-  <li><b>It delays the sound.</b> The filter has to wait for the frequencies that arrive last. That does not matter for music. It grows with the window and with a lower limit of the Band (table below). For films, lips run ahead of the sound by the filter's delay, which becomes noticeable somewhere around 50 ms. Corrected copies of songs have the delay taken off again.</li>
-  <li><b>Use the same window for both speakers.</b> The Correct songs window warns if they differ. A pair with different delays is lined up on export, so neither speaker plays late.</li>
-  <li><b>Test it on another sweep.</b> Every sweep holds a little noise and chance detail, and a long window corrects those too, so the prediction on the sweep it was designed from reads too well. Make two sweeps, design from one, then load the other and read With the correction. On the left LRS+, two sweeps 7 minutes apart gave 0.99 both ways with the whole room taken in. On a Bluetooth speaker two sweeps half an hour apart gave 0.97 on the same sweep and only 0.56 on the other, while 4 periods gave 0.64 on both.</li>
-  <li><b>To measure the result,</b> export the pair to Equalizer APO, untick WASAPI exclusive, run a sweep and read With the room.</li>
-  <li><b>The boost limit</b> applies at each frequency. Cutting the filter to a finite length can carry narrow peaks past it, by up to about 1 dB for the short windows and 2.5 dB for the whole room. The headroom in the export allows for the true peak.</li>
-  <li><b>Outside the Band</b> the level is left alone. The timing correction is held at its value at the edge.</li>
-  <li><b>An inverted speaker</b> is marked "inverted" beside the match, when the match is above 0.5; below that the sign means nothing. A timing correction turns it the right way up.</li>
-  <li><b>Only sweeps can be used.</b> A music run does not give the impulse response this works from.</li>
-</ul>
-
-<h4 id="waveform-band">The low limit of the Band</h4>
-<p>Set it as low as the speaker plays well: about 50 Hz for the JBL PartyBox below. A correction that stops at 200 Hz leaves the bass as it was. On the JBL that was a hump of 5 to 6 dB (left) and 4 to 5 dB (right) at 63 to 80 Hz, under a midrange and treble that were now flat, and the corrected sound was heard as a bit muffled. Designed from 50 Hz, the hump comes down with the rest. Do not go below the frequency where the output falls away, or the correction spends its boost there.</p>
-<p>A lower limit makes the delay longer, because the window is counted in periods and those are longer in the bass:</p>
-<div class="tablewrap"><table>
-  <tr><th>Delay of the filter</th><th>4 periods</th><th>8 periods</th><th>16 periods</th><th>32 periods</th><th>64 periods</th><th>Whole room</th></tr>
-  <tr><td>Band from 200 Hz</td><td>20 ms</td><td>40 ms</td><td>80 ms</td><td>160 ms</td><td>250 ms</td><td>250 ms</td></tr>
-  <tr><td>Band from 50 Hz</td><td>80 ms</td><td>160 ms</td><td>250 ms</td><td>250 ms</td><td>250 ms</td><td>250 ms</td></tr>
-</table></div>
-
-<h4 id="waveform-measured">Measured through a speaker</h4>
-<p>On 2026-12-25, 4-period pairs for a JBL PartyBox Club 120 over Bluetooth were installed in Equalizer APO and swept with the UMIK-1, at two positions. The second was much closer, about 5 feet (1.5 m) from the box. Figures are left / right.</p>
-<div class="tablewrap"><table>
-  <tr><th></th><th>No correction</th><th>Predicted</th><th>Measured</th></tr>
-  <tr><td>First position, corrected from 200 Hz: match, 200 to 8000 Hz</td><td>0.21 / 0.24</td><td>0.48 / 0.55</td><td>0.48 / 0.55</td></tr>
-  <tr><td>First position: match inside a 5 ms gate</td><td>0.39 / 0.36</td><td></td><td>0.85 / 0.89</td></tr>
-  <tr><td>Closer, corrected from 50 Hz: match, 200 to 8000 Hz</td><td>0.30 / 0.29</td><td>0.58 / 0.58</td><td>0.58 / 0.58</td></tr>
-  <tr><td>Closer: match, 50 to 8000 Hz</td><td>0.23 / 0.27</td><td>0.64 / 0.64</td><td>0.65 / 0.65</td></tr>
-  <tr><td>Closer: match inside a 5 ms gate, 200 to 8000 Hz</td><td>0.42 / 0.42</td><td></td><td>0.88 / 0.87</td></tr>
-  <tr><td>Closer: flatness, 50 to 8000 Hz, dB rms</td><td>3.4 / 3.2</td><td>0.6 / 0.9</td><td>0.9 / 1.0</td></tr>
-</table></div>
-<ul>
-  <li><b>What is left is mostly the room.</b> Inside the gate the match is close to 0.9. With the room it stays lower, because 4 periods leave most of the reflections alone.</li>
-  <li><b>Sitting closer helps.</b> It made the first 5 ms about 2 dB stronger against everything after it. Unlike a longer window, it does not depend on hitting one exact spot.</li>
-  <li><b>Measure again after moving anything.</b> At the closer position the pair made for the first one would have left 3.1 / 3.0 dB rms of unevenness, hardly better than no correction (calculated, 50 to 8000 Hz). The new pair brought it to 0.9 / 1.0.</li>
-</ul>
+<h3 id="band-low">The low limit of the Band</h3>
+<p>For a correction, set it as low as the speaker plays well: about 50 Hz for the JBL PartyBox. A correction that stops at 200 Hz leaves the bass as it was. On the JBL that was a hump of 5 to 6 dB (left) and 4 to 5 dB (right) at 63 to 80 Hz, under a midrange and treble that were now flat, and the corrected sound was heard as a bit muffled. Do not go below the frequency where the output falls away, or the correction spends its boost there.</p>
+<p>Measure again after moving the speakers or the seat. A pair made for one position of the JBL would have left 3.1 dB rms of unevenness at another, hardly better than no correction (calculated, 50 to 8000 Hz).</p>
 
 <h3 id="pilot">Lost samples and the timing pilot</h3>
 <p>A recording device can lose or repeat a single sample now and then. The UMIK-1 on the development laptop lost one about every 6 seconds (section 18). One sample is 21 &micro;s, far too little to hear, but it matters to a sweep: every frequency after the lost sample is measured one sample early against the frequencies before it.</p>
@@ -1392,146 +1329,59 @@
   <li><b>Two sweeps were refused that day</b> while the microphone's clock was running free (see the fifine entry in section 18). The clock check takes 12 seconds and would have shown it first.</li>
 </ul>
 
-<h2 id="match">17. Song match mode</h2>
-<p>This is the pass or fail test: does the microphone pick up the same waveform as the file? A passage of a song, 15 seconds unless set otherwise, is played and recorded, synchronized with the file, and laid over it. One number says how alike the two are.</p>
-<ul>
-  <li><b>Match</b> is the correlation of the source and the microphone inside the Band, after the best single gain and delay. 1 is a perfect copy.</li>
-  <li><b>Left over</b> is what remains of the source, in rms, when the best copy of it in the recording is taken away. It follows from the match:</li>
-</ul>
-<div class="tablewrap"><table>
-  <tr><th>Match</th><td>0.50</td><td>0.80</td><td>0.90</td><td>0.95</td><td>0.98</td><td>0.99</td></tr>
-  <tr><th>Left over</th><td>87%</td><td>60%</td><td>44%</td><td>31%</td><td>20%</td><td>14%</td></tr>
-</table></div>
-<p>The pass mark is 0.95 over 50 to 8000 Hz, and can be changed.</p>
-<figure><img src="images/full_match.png" alt="Song match mode after a calibrated run"><figcaption>A calibrated run on a simulated speaker in a simulated room. The source is an artificial signal.</figcaption></figure>
-
-<h3>Calibrating in the same run</h3>
-<p>With <b>Calibrate first</b> ticked, SINGLE does everything in one go: it plays a sweep, designs a correction of level and timing from it, plays the passage through that correction, then plays it again uncorrected for comparison. Both passages are turned down alike if the correction would lift the peak above the Peak level.</p>
-<p>This is done in one run because a long timing window depends on every reflection staying where it was. On 2026-12-25 a whole-room correction for the JBL PartyBox at 5 feet was calculated to match 0.95 (left) and 0.93 (right) on a sweep made a minute after the one it was designed from. Installed and measured half an hour later, it gave 0.67 and 0.63.</p>
-<p>The correction is applied inside speakercal, and calibrating needs WASAPI exclusive, which goes around Equalizer APO. Nothing has to be installed or switched off, and nothing is left installed afterwards.</p>
-
-<h3>Making a run</h3>
+<h2 id="distortion">17. Distortion correction</h2>
+<p>Distortion is what a speaker adds of its own: harmonics of each note, and sum and difference tones between notes. It comes mostly from the bass, where the panel or cone moves furthest and the pull of the magnets and the stiffness of the suspension change along the way. A frequency correction cannot remove it. This one works out what the speaker is going to add and subtracts it from the signal before it is played.</p>
+<p class="note"><b>So far this has been tested on a simulated speaker only.</b> Whether the LRS+ can be corrected this way is the first thing to find out with it.</p>
+<h3>Measuring a speaker</h3>
 <ol>
-  <li><b>Place the microphone and leave it.</b> Check Output, Channel, Input and Mic cal. One speaker is tested at a time, with both channels of the song mixed to one.</li>
-  <li><b>Choose the song</b> and where the passage starts.</li>
-  <li><b>For a Bluetooth speaker set Lead-in to 10 s.</b> See <a href="#bluetooth">Bluetooth speakers</a>.</li>
-  <li><b>Press SINGLE, then keep still and quiet until it is done:</b> about a minute and a half with calibration and a 10 s lead-in. People moving change the reflections.</li>
-  <li><b>Read the verdict,</b> then the Quality group. If Lost samples is red, repeat the run.</li>
+  <li><b>Place the microphone close to the panel,</b> where the speaker is loud against the room. The room's own response drops out of the calculation, but its noise does not.</li>
+  <li><b>Set the volume.</b> The test peaks at &minus;20 dBFS at most, while songs peak near 0. For the test to move the panel as far as loud music does, the volume control has to be higher than for listening. Raise it in small steps, note by how many dB, and stop if anything sounds strained. The difference is given to the export as <code>--volume</code>, for example <code>--volume -10</code> if the volume was 10 dB higher during the test than it will be for listening.</li>
+  <li><b>Run the test</b> for each speaker (see <a href="#cli">Command line</a>, Distortion). It plays 28 seconds, fits the model in about 10 seconds, and plays the 28 seconds again corrected.</li>
+  <li><b>Read the table.</b> The last column is how many dB each kind of distortion came down. Figures close to the noise line cannot come down further.</li>
+  <li><b>Write a song</b> with <code>export</code>, giving it both models and the volume difference.</li>
 </ol>
-
-<h3>Controls</h3>
-<div class="scroll"><table>
-  <tr><th>Control</th><th>Meaning</th></tr>
-  <tr><td>Start at, Length</td><td>The passage: where it starts in the file, and 5 to 60 s of it</td></tr>
-  <tr><td>Peak level</td><td>Level of the passage's largest peak, &minus;1 dBFS at most. &minus;6 dBFS by default.</td></tr>
-  <tr><td>Band</td><td>What is compared, and what the correction covers. It must stay clear of the timing pilot at 12 kHz.</td></tr>
-  <tr><td>Lead-in</td><td>Time before the first marker of each stream</td></tr>
-  <tr><td>Pass mark</td><td>The match to reach. It can be moved after a run, and the verdict follows.</td></tr>
-  <tr><td>Calibrate first</td><td>Unticked, the passage is played once, as it is.</td></tr>
-  <tr><td>Timing window, Max boost</td><td>As in <a href="#sweep">Sweep mode</a>. The window starts at <i>whole room</i> here, which gives the best match.</td></tr>
-  <tr><td>Sweep level</td><td>&minus;30 dBFS by default, &minus;20 at most</td></tr>
-  <tr><td>Display: CH2, Difference</td><td>Which passage is laid over the source, and whether the difference is drawn too</td></tr>
-</table></div>
-
-<h3>Plots and readouts</h3>
-<div class="scroll"><table>
-  <tr><th>Item</th><th>What it shows</th></tr>
-  <tr><td>Upper plot</td><td>The whole passage: source in yellow, microphone in cyan, lined up and at equal loudness, inside the Band. Drag the white window, or its edges, to choose what is magnified.</td></tr>
-  <tr><td>Middle plot</td><td>The stretch under the window. After a run it is set to a loud 40 ms whose own match is typical of the passage, neither the best nor the worst.</td></tr>
-  <tr><td>Match, half a second at a time</td><td>Whether the match holds through the passage. A single low point is often a noise in the room.</td></tr>
-  <tr><td>Match by octave</td><td>Where in the band the likeness is lost. The treble goes first when something has moved.</td></tr>
-  <tr><td>Predicted</td><td>The match calculated from the sweep in the same run. Amber when the measured match is more than 0.05 below it: something changed between the sweep and the song, or the speaker behaves differently at the song's level.</td></tr>
-  <tr><td>Sweep to song</td><td>Time from the end of the sweep's recording to the start of the passage</td></tr>
-</table></div>
-<p>Runs are saved as <code>captures\match_....npz</code> and the sweep before each as <code>captures\sweep_....npz</code>.</p>
-
+<h3>What is played</h3>
+<p>A sweep from 30 Hz to 2.4 kHz, then four pairs of tones: 53 and 83, 61 and 271, 71 and 613, 97 and 181 Hz. Markers and the <a href="#pilot">timing pilot</a> go with it as in a sweep. The sweep gives the harmonics at every frequency. The pairs show how the sum and difference tones depend on how far each tone moves the panel, which a sweep alone cannot tell.</p>
 <h3>How it works</h3>
 <ul>
-  <li><b>Synchronizing.</b> Markers before and after the passages, and the <a href="#pilot">timing pilot</a> through all of it, put the recording on the clock it was played by, with lost samples put back. The music is taken out for 900 Hz either side of 12 kHz so that it does not cover the pilot.</li>
-  <li><b>Comparing.</b> The passage is compared with the file as it is, before any correction. The delay is found by cross-correlation to a fraction of a sample. Only one gain and one delay are fitted, so nothing the speaker or the room does is excused.</li>
+  <li><b>The model.</b> The speaker is treated as linear apart from an unwanted signal that acts as if it had been added to what was played. That signal is made from the panel's movement <i>d</i> and the signal <i>x</i>: a second-order part from <i>d&middot;d</i> and <i>d&middot;x</i>, and a third-order part from <i>d&middot;d&middot;d</i> and <i>d&middot;d&middot;x</i>, each through a filter that is measured. The movement follows the signal below the panel's resonance and falls away above it.</li>
+  <li><b>The room and the microphone's response drop out.</b> The second harmonic of 60 Hz is compared with the response at 120 Hz, and both went the same way through the room and the microphone. The figures in the table are not freed of the room in this way: they are levels at the microphone.</li>
+  <li><b>The subtraction is repeated five times,</b> because what is subtracted distorts a little as well.</li>
+  <li><b>Songs only, not Equalizer APO.</b> An equaliser applies a fixed filter and cannot do this. The correction is worked into a copy of the song.</li>
+  <li><b>Only the bass and lower midrange.</b> Notes above 1.1 kHz are taken to cause no distortion, and distortion above 2.4 kHz is left alone.</li>
 </ul>
-
-<h3 id="match-hold">How long a calibration lasts</h3>
-<p>With a whole-room window: about as long as the air keeps its temperature to within a few tenths of a degree. On 2026-12-25 one calibration of the JBL's left speaker was played again and again for half an hour (15 seconds of 04 Garota de Ipanema from 40 s, microphone and speaker untouched):</p>
+<h3>Limits built in</h3>
+<ul>
+  <li><b>Level.</b> The test never passes &minus;20 dBFS, and the corrected test never &minus;17.</li>
+  <li><b>Movement.</b> Undoing the squashing of loud bass moves the panel further. The corrected signal may do that up to the movement the test itself made. Beyond it, it may ask for at most 2 dB more movement than the plain song; if it would ask for more, only a share of the correction is used. The export prints that share, and how far the song goes beyond what was measured.</li>
+  <li><b>A model that does not fit is not used.</b> If more than 30% of the sum and difference tones is left unexplained, nothing is corrected. That happens when there is too little distortion to measure, and when the distortion does not come from the panel's movement, as with a microphone that distorts.</li>
+</ul>
+<h3>What to expect, from the simulation</h3>
+<p>The simulated panel follows its equation of motion, with a magnet force and a stiffness that change with position. It is not built from the model above, so the model can only approximate it. Its bass distortion was set to about what the LRS+ sweeps of 2026-12-20 read.</p>
 <div class="tablewrap"><table>
-  <tr><th>Minutes after the sweep</th><th>0.2</th><th>1</th><th>5</th><th>15</th><th>30</th></tr>
-  <tr><td>Match, measured</td><td>0.940</td><td>0.866</td><td>0.667</td><td>0.606</td><td>0.828</td></tr>
-  <tr><td>Stretch of the reflections, per mille</td><td>&minus;0.18</td><td>+0.71</td><td>+2.72</td><td>+4.12</td><td>+0.93</td></tr>
-  <tr><td>Change of air temperature that would do it</td><td>+0.1 &deg;C</td><td>&minus;0.4 &deg;C</td><td>&minus;1.6 &deg;C</td><td>&minus;2.4 &deg;C</td><td>&minus;0.5 &deg;C</td></tr>
-  <tr><td>First sweep's response against the recording: as it was</td><td>0.96</td><td>0.89</td><td>0.67</td><td>0.61</td><td>0.84</td></tr>
-  <tr><td>The same, stretched</td><td>0.97</td><td>0.97</td><td>0.96</td><td>0.94</td><td>0.97</td></tr>
+  <tr><th>Test at &minus;20 dBFS</th><th>Plain</th><th>Corrected</th></tr>
+  <tr><td>2nd harmonic, 40 to 60 Hz</td><td>&minus;22 dB</td><td>&minus;51 dB</td></tr>
+  <tr><td>3rd harmonic, 40 to 60 Hz</td><td>&minus;29 dB</td><td>&minus;60 dB</td></tr>
+  <tr><td>2nd harmonic, 60 to 100 Hz</td><td>&minus;32 dB</td><td>&minus;74 dB</td></tr>
+  <tr><td>Sum and difference tones, 71 and 613 Hz</td><td>&minus;29 dB</td><td>&minus;46 dB</td></tr>
+</table></div>
+<p>For an artificial passage of plucked bass and chords, the table gives everything the panel got wrong, against the same panel playing very quietly:</p>
+<div class="tablewrap"><table>
+  <tr><th>Peak movement, against the test</th><th>Plain</th><th>Corrected</th></tr>
+  <tr><td>6.5 dB less</td><td>&minus;35 dB</td><td>&minus;55 dB</td></tr>
+  <tr><td>0.5 dB less</td><td>&minus;27 dB</td><td>&minus;46 dB</td></tr>
+  <tr><td>3.5 dB more</td><td>&minus;21 dB</td><td>&minus;33 dB</td></tr>
+  <tr><td>7.5 dB more</td><td>&minus;15 dB</td><td>&minus;19 dB</td></tr>
 </table></div>
 <ul>
-  <li><b>What changed is the speed of sound.</b> It rises by 0.17% per &deg;C. When the air cools every reflection arrives later by the same fraction of its path, and the filter is then slightly out of time with all of them, most of all in the treble. One number, the stretch, accounts for nearly all of the loss in every recording. A second sweep at the end, analysed by itself, gives +1.00 per mille, where the song just before it gave +0.93. The temperature itself was not measured.</li>
-  <li><b>It takes very little.</b> Calculated for this song: 0.3 &deg;C brings 0.97 down to 0.92, and 0.6 &deg;C to 0.84. A window of 16 periods hardly notices (0.75 throughout), nor does one of 4 (0.61), but neither comes near the pass mark.</li>
-  <li><b>The correction can be re-timed without a new sweep.</b> By calculation, the old correction gives 0.854 in the room as the closing sweep found it. Stretched by the amount read from the song it gives 0.950, and a new one from the closing sweep 0.974. <code>--chirps</code> does this; see below.</li>
-  <li><b>In any case</b> keep heating, cooling, fans and doors as they are.</li>
+  <li><b>The test has to be as loud as the music.</b> Past what was measured the benefit shrinks quickly.</li>
+  <li><b>The speaker has to stay the same.</b> With the simulated resonance moved by 10% after the measurement, the second harmonic at 40 to 60 Hz came down by 11 dB instead of 29. A real panel changes with temperature and use; by how much is not known.</li>
+  <li><b>Noise costs little in the deep bass.</b> With the noise 10 dB stronger the harmonics below 100 Hz still came down by about 20 dB or more.</li>
 </ul>
-<p>To repeat the test, use <code>--hold</code> on the <a href="#cli">command line</a>.</p>
-
-<h3 id="match-chirps">Chirps inside the song, and following the air</h3>
-<p>With <code>--calibrate room --chirps 4</code> the calibration takes place inside the passage. The song is paused, and a 2 second sweep over the band is played before, between and after its sections. Then the passage is played whole, as the test. This is done twice (<code>--passes</code>), and 5 minutes later (<code>--later</code>) the test is played twice more without any chirp.</p>
-<ul>
-  <li><b>The chirps</b> are lined up for the air and averaged into one impulse response. The stretch from one to the next shows how the air is moving, and how well they agree shows whether anything else in the room is.</li>
-  <li><b>The song itself</b> shows the stretch as well: its recording is compared with the song sent through the impulse response, stretched by various amounts. The last test is re-timed from this alone.</li>
-  <li><b>Every playing is designed for the moment it is played.</b> The stretch is carried on along the line of the last minute's readings to the middle of the coming playing. Air that turns round in between is missed.</li>
-  <li><b><code>--cancel-error</code></b> also cancels what was wrong at the playing before, moment by moment. It helps only where the error is the same every time. It is off unless asked for.</li>
-</ul>
-<p>JBL, left speaker, 2026-12-25 from 20:31, 04 Garota de Ipanema from 40 s, with <code>--cancel-error</code> in effect and three rounds of refining. The last two rows are calculated from the same recordings:</p>
-<div class="tablewrap"><table>
-  <tr><th></th><th>After pass 1</th><th>After pass 2</th><th>5 min later, as it was</th><th>Re-timed from the song</th></tr>
-  <tr><td>Match, measured</td><td>0.905</td><td>0.903</td><td>0.790</td><td>0.861</td></tr>
-  <tr><td>Air's stretch: made for / was, per mille</td><td>+0.49 / +0.62</td><td>+0.45 / +0.25</td><td>+0.45 / +1.27</td><td>+1.52 / +1.33</td></tr>
-  <tr><td>Without cancelling the error, same air</td><td>0.927</td><td>0.912</td><td>0.805</td><td>0.888</td></tr>
-  <tr><td>And one round of refining, for the air as it was</td><td>0.935</td><td>0.925</td><td>0.875</td><td>0.904</td></tr>
-</table></div>
-<ul>
-  <li><b>All four failed</b> against 0.95.</li>
-  <li><b>Reading the air works.</b> Song and chirps agreed to about 0.03 per mille, or 0.02 &deg;C, and re-timing took the match from 0.790 to 0.861.</li>
-  <li><b>Cancelling the error made it worse</b> each time. What the impulse response did not explain was hardly alike from one playing to the next (0.1 to 0.3).</li>
-  <li><b>The room's reflections would not hold still.</b> Between the chirps of one pass the direct sound differed by &minus;31 dB or less. Reflections 40 to 100 ms later differed by &minus;25 dB (1.6 to 3.2 kHz) and &minus;19 dB (3.2 to 8 kHz) in the first pass, and by &minus;14 and &minus;13 dB in the second, far above the background noise. A fault of the speaker, the link or the microphone would show in the direct sound too. Moving air or someone moving would do this; which it was is not known. No stretch describes it, and no filter designed beforehand can follow it.</li>
-  <li><b>The volume was lower than in the afternoon</b>, by about 6 dB. In the lowest octave (50 to 100 Hz) the song was only 4 dB above the noise of the room, which holds that octave to 0.8 at best, and the whole to 0.99.</li>
-</ul>
-<p><b>With the microphone at about 2.5 feet it passed.</b> Same song and speaker, the same evening from 21:24, without <code>--cancel-error</code> and with one round of refining. (At 5 feet the same settings had given 0.925 at 21:02, with the volume turned up.)</p>
-<div class="tablewrap"><table>
-  <tr><th></th><th>After pass 1</th><th>After pass 2</th><th>5 min later, as it was</th><th>Re-timed from the song</th></tr>
-  <tr><td>Match, measured</td><td>0.761, not valid</td><td>0.964</td><td>0.901</td><td>0.958</td></tr>
-  <tr><td>Air's stretch: made for / was, per mille</td><td>+0.37 / not known</td><td>+0.38 / +0.50</td><td>+0.38 / +1.24</td><td>+1.19 / +1.36</td></tr>
-</table></div>
-<ul>
-  <li><b>Closer, the reflections matter less.</b> They change from chirp to chirp as before, but the direct sound stands further above them. The chirps agreed with their average to 0.997 and 0.993, against 0.986 at 5 feet.</li>
-  <li><b>Following the air was needed even so.</b> Five minutes on, the old correction gave 0.901. The song alone put it right.</li>
-  <li><b>The first test was not valid.</b> The JBL played it 0.3% too fast, after a break in the Bluetooth link. A playing more than 0.1% off speed is now refused, and repeated in this kind of run.</li>
-  <li><b>It is a match at the microphone, 2.5 feet away.</b> It says nothing of a seat further off, where the filter's own echoes are heard as added reverberation.</li>
-</ul>
-
-<h3>What has and has not been tried</h3>
-<ul>
-  <li><b>Through a real speaker, 2026-12-25.</b> A JBL PartyBox Club 120 over Bluetooth, the UMIK-1 about 5 feet (1.5 m) away, 15 seconds of 01 Rio from 40 s, whole room, one run per speaker with 14 s from sweep to song. Both passed:</li>
-</ul>
-<div class="tablewrap"><table>
-  <tr><th></th><th>Uncorrected</th><th>Corrected</th><th>Predicted</th><th>Left over</th></tr>
-  <tr><td>Left</td><td>0.41</td><td>0.964</td><td>0.973</td><td>27%</td></tr>
-  <tr><td>Right</td><td>0.40</td><td>0.953</td><td>0.967</td><td>30%</td></tr>
-</table></div>
-<ul>
-  <li><b>Another song did not pass.</b> 04 Garota de Ipanema from 40 s reached 0.940 on the left, 14 s after its sweep. It has more of its energy above 1.6 kHz, where the match is weakest.</li>
-  <li><b>The treble matches least.</b> Above 3.2 kHz it was 0.86 (left) and 0.78 (right), against 0.95 or more in nearly every octave below 1.6 kHz.</li>
-  <li><b>The left run first read 0.844, a fail.</b> The timing pilot had been refused because its level moved by 6.2 dB, just over a limit meant to catch a microphone being moved. It was the speaker turning itself down with the music. The Bluetooth clock wandered by 0.8 ms in that run, and without the pilot that stayed in. The limit is now 12 dB while music plays, and the saved recording was read again. Two checks that make no use of the pilot agree: the music's own delay, second by second, went from drifting by 500 &micro;s to staying within 11 &micro;s, and the markers' timing errors went from as much as 50 &micro;s to 1.5 &micro;s.</li>
-  <li><b>Runs with the JBL's own responses, simulated.</b> The responses came from its sweeps of 2026-12-25, one for the calibration and a later one for the song:</li>
-</ul>
-<div class="tablewrap"><table>
-  <tr><th>Sweep to song, song</th><th>Uncorrected</th><th>16 periods</th><th>Whole room</th></tr>
-  <tr><td>1 minute, left, 01 Rio</td><td>0.40</td><td>0.86</td><td>0.97</td></tr>
-  <tr><td>1 minute, left, 09 Desafinado</td><td>0.35</td><td>0.85</td><td>0.97</td></tr>
-  <tr><td>1 minute, right, 01 Rio</td><td>0.41</td><td></td><td>0.97</td></tr>
-  <tr><td>38 minutes, left, 01 Rio</td><td>0.40</td><td></td><td>0.86</td></tr>
-</table></div>
-<p>A song's figure differs from the sweep's, because the sweep weighs every octave alike and a song weighs them by its own spectrum.</p>
 
 <h2 id="limits">18. Current limits</h2>
 <ul>
-  <li><b>This release covers synchronization, music comparison and linear correction.</b> Correction of the repeatable non-linear remainder (pre-distortion) and calibrated sound-pressure measurement are later modules.</li>
+  <li><b>Distortion correction has been tested in simulation only,</b> and has no place on the front panel yet (see <a href="#distortion">section 17</a>).</li>
   <li><b>The stream integrity test covers playback, in clock synchronization mode.</b> A music run has no such verdict; there, lost audio shows as an Explained figure far below 90%. Lost audio on the recording side has not been seen and is not tested for separately.</li>
   <li><b>Slow timing wander is followed in music runs only.</b> In clock synchronization mode it appears as a smooth curve in the marker timing residual; the piecewise display follows it there, but the linear fit and the Residual readout do not.</li>
   <li><b>Playback in exclusive mode is fed by polling with a 200 ms buffer.</b> The event-driven method lost audio on the Outlaw RR2160 Mk II's USB input without reporting an error.</li>
@@ -1540,8 +1390,8 @@
   <li><b>The UMIK-1's recording loses one sample every few seconds on this laptop.</b> First checks, 2026-12-23, laptop speakers to the UMIK-1, four runs of 12 seconds: one to three samples lost in each, about 6 seconds apart on average and not evenly spaced. Each loss is of exactly one sample (&minus;0.99 to &minus;1.00). The test tone shows it as a step completed within 20 ms. With the losses accounted for the clock is very steady: &minus;33.0 to &minus;34.5 ppm, residual 0.04 to 0.27 &micro;s. The same playback recorded by the laptop's own microphone lost nothing (0.03 ppm, 0.07 &micro;s), so the losses come with the UMIK-1's recording path; exclusive and shared mode show them alike. Whether the microphone or the Windows driver makes them is not known, and another USB port or computer has not been tried. Until that day the clock check's threshold was 30 &micro;s, above one sample, and these runs read as clean with a 5 to 8 &micro;s sawtooth residual; the threshold is now 0.6 of a sample. A music run finds and corrects steps of half a sample or more. A sweep finds and undoes them with the <a href="#pilot">timing pilot</a>; its first real use, the same day, found and repaired one.</li>
   <li><b>The fifine microphone's clock has two states, and what switches it is not confirmed.</b> In the good state it follows the laptop's USB timing: 0 ppm against the laptop's speakers and well under 1 &micro;s of scatter. In the bad state it runs free: tens of ppm off, a rate that changes from run to run, and about 50 &micro;s of scatter. The audio is intact in both states, so the stream verdict passes; the timing residual is what shows it. On 2026-12-20 it was in the bad state after being plugged in, reconnecting it did not help, and it went to the good state at the moment another stream opened the microphone's own headphone output, staying good after that stream was closed. That was seen once and has not been repeated. Run the clock check after plugging the microphone in.</li>
   <li><b>In clock synchronization mode, dropout handling has been tested in simulation only.</b> Real dropped samples have so far been seen, and corrected, only in music runs.</li>
-  <li><b>Timing corrections have been measured on one speaker, at the microphone's position only,</b> on the JBL (see <a href="#waveform">Matching the waveform</a>). Windows of 4 and 16 periods gave the match that was calculated; the whole room, half an hour after its sweep, did not (see <a href="#match">Song match mode</a>). How far from the microphone they still help has not been checked.</li>
   <li><b>The device lists are read once at startup.</b></li>
+  <li><b>The room is not corrected beyond its effect on the level of each frequency.</b> Between 25 and 26 December 2026 the software could also try to make the microphone's waveform the same as the song's, reflections included. It reached a correlation of 0.96, with the microphone 2.5 feet from the speaker. But it held only at that spot and only for minutes, because the air's temperature moves the reflections. It was taken out again. Reflections are a matter for sound-absorbing panels.</li>
 </ul>
 </main>
 </div>

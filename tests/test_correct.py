@@ -228,3 +228,21 @@ def test_export_keeps_the_format_and_avoids_clipping(tmp_path):
     assert info["channels"] == 2 and info["trim_db"] <= 0.0
     assert np.max(np.abs(data)) <= 32767 * 10 ** (-0.3 / 20) + 2  # under the ceiling, bar the dither
     assert not np.array_equal(data[:, 0], data[:, 1])  # channels stay separate
+
+
+def test_timing_corrections_of_december_2026_are_refused_and_not_listed(tmp_path):
+    import json
+
+    import pytest
+
+    from speakercal.correct import list_corrections
+
+    f, h = synthetic_response()
+    good = design_correction(f, h, BAND, label="Left")
+    good.write(tmp_path / "correction_1.npz")
+    old = good.arrays()
+    old["corr_meta"] = json.dumps({**json.loads(old["corr_meta"]), "timing": {"periods": 16.0, "delay_s": 0.25, "length_s": 1.0}})
+    np.savez(tmp_path / "correction_2.npz", **old)
+    with pytest.raises(ValueError, match="timing correction"):
+        Correction.load(tmp_path / "correction_2.npz")
+    assert [c.name for c in list_corrections(tmp_path)] == ["correction_1"]

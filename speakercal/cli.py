@@ -261,41 +261,19 @@ def cmd_music(args) -> int:
 
 def cmd_correct(args) -> int:
     """Design a correction from a saved music or sweep capture and, optionally, write a corrected copy of a song."""
-    from .correct import design_correction, design_timing_correction, export_corrected_wav, flatness_db, predict_match
+    from .correct import design_correction, export_corrected_wav, flatness_db
     from .mic_cal import mic_title
     from .music import load_music_capture
     from .sweep import load_sweep_capture
-    from .waveform import WHOLE_ROOM
-
-    def is_sweep(path: Path) -> bool:
-        with np.load(path, allow_pickle=False) as d:
-            return "sweep_spec" in d.files
 
     band = (args.band[0], args.band[1])
-    sweep = is_sweep(args.capture)
-    if (args.timing or args.check) and not sweep:
-        print("--timing and --check need a sweep capture: a music run does not hold the impulse response they work from")
-        return 2
-    if args.check and not is_sweep(args.check):
-        print(f"{args.check.name} is not a sweep capture")
-        return 2
-    periods = None
-    if args.timing:
-        try:
-            periods = WHOLE_ROOM if args.timing.lower() == "room" else float(args.timing)
-        except ValueError:
-            periods = float("nan")
-        if args.timing.lower() != "room" and not 1.0 <= periods <= 1000.0:
-            print("--timing takes a number of periods (1 or more), or: room")
-            return 2
+    with np.load(args.capture, allow_pickle=False) as d:
+        sweep = "sweep_spec" in d.files
     print(f"Analysing {args.capture.name} ...")
     rep = load_sweep_capture(args.capture, band=band) if sweep else load_music_capture(args.capture, band)
     about = dict(max_boost_db=args.max_boost, max_cut_db=args.max_cut, fraction=args.smooth, source=args.capture.name,
                  label=args.label or rep.info.get("channel", ""), mic=mic_title(rep.info))
-    if periods is None:
-        corr = design_correction(rep.f, rep.h_room if sweep else rep.h, band, **about)
-    else:
-        corr = design_timing_correction(rep.ir_full, rep.i0, rep.fs, periods, band, **about)
+    corr = design_correction(rep.f, rep.h_room if sweep else rep.h, band, **about)
     path = corr.save(CAPTURE_DIR.parent / "corrections")
     inb = (corr.f >= band[0]) & (corr.f <= band[1])
     rows = [
@@ -306,15 +284,6 @@ def cmd_correct(args) -> int:
                                f"(limits +{corr.max_boost_db:.0f} / -{corr.max_cut_db:.0f})"),
         ("Saved correction", str(path)),
     ]
-    if corr.timing is not None:
-        rows.insert(1, ("Timing", f"window {corr.timing.name}; delays the sound by {1e3 * corr.delay_s:.0f} ms"))
-    if sweep:
-        after = predict_match(corr, rep.ir_full, rep.i0, rep.fs, band)
-        rows.insert(-1, ("Waveform match", f"{rep.match.correlation:.3f} measured, {after.correlation:.3f} predicted (same sweep)"))
-    if args.check:
-        other = load_sweep_capture(args.check, band=band)
-        after = predict_match(corr, other.ir_full, other.i0, other.fs, band)
-        rows.insert(-1, (f"On {args.check.stem}", f"{other.match.correlation:.3f} measured, {after.correlation:.3f} predicted"))
     if args.song:
         out = args.out or (CAPTURE_DIR.parent / "corrected" / f"{args.song.stem} (corrected).wav")
         if Path(out).resolve() == args.song.resolve():
@@ -395,9 +364,6 @@ def cmd_sweep(args) -> int:
         ("Direct sound over noise", f"{s['snr_db']:.1f} dB"),
         ("Recording peak", f"{s['rec_peak_dbfs']:.1f} dBFS" + ("  CLIPPED" if s["clipped"] else "")),
         ("Flatness in band, with room", f"{s['flatness_db']:.1f} dB rms ({s['band_hz'][0]:.0f} to {s['band_hz'][1]:.0f} Hz)"),
-        ("Waveform match, with room", f"{s['waveform_match']:.3f} ({s['waveform_residual_db']:.1f} dB left over)"
-                                      + ("  INVERTED" if s["waveform_inverted"] else "")),
-        ("Waveform match, inside the gate", f"{s['waveform_match_gated']:.3f}"),
         ("Gate / speaker alone valid from", f"{s['gate_ms']:.1f} ms / {s['valid_from_hz']:.0f} Hz"),
         ("2nd harmonic at 1 kHz", pc(s["hd2_1k_db"])),
         ("3rd harmonic at 1 kHz", pc(s["hd3_1k_db"])),
@@ -415,157 +381,74 @@ def cmd_sweep(args) -> int:
     return 0
 
 
-def _hold(args, run_hold, player, source, fs, spec, sweep, about, errors) -> int:
-    """`match --hold`: one calibration, played again after each of the given minutes."""
+def cmd_distortion(args) -> int:
+    """Measure a speaker's own distortion, fit the model that cancels it, and test the cancelling."""
+    from .distortion import DistortionModel, TestSpec, run_distortion, save_recording
 
-    def say(text):
-        print(f"{datetime.now():%H:%M:%S}  {text}", flush=True)
-
-    def point(age, rep):
-        if isinstance(rep, str):
-            say(f"   {age:5.1f} min: no reading. {rep}")
-            return
-        p = rep.main
-        say(f"   {age:5.1f} min: match {p.match.correlation:.3f}, leaves {p.match.residual_pct:.0f} %  "
-            + "  ".join(f"{a:.0f}: {r:.2f}" for a, _, r, _ in p.octaves) + f"  | {rep.timing_text()[0]}")
-
-    keep_awake(True)
+    side = ("Left", "Right")[args.channel] if args.channel in (0, 1) else f"Channel {args.channel}"
     try:
-        out = run_hold(player, source, fs, spec, args.hold, sweep, args.max_boost, CAPTURE_DIR, about, say, point)
-    except (ValueError, *errors) as err:
-        say(f"Aborted: {err}")
-        return 2
-    finally:
-        keep_awake(False)
-    good = [(a, r.main.match.correlation) for a, r in out.points if not isinstance(r, str)]
-    held = [a for i, (a, m) in enumerate(good) if all(x >= spec.pass_mark for _, x in good[: i + 1])]
-    print(f"Predicted by the first sweep: {next((r.main.predicted for _, r in out.points if not isinstance(r, str)), float('nan')):.3f}")
-    print(f"By the sweep at the end, the same correction now gives {out.old_after:.3f}, and a new one would give {out.new_after:.3f}")
-    print(f"The match stayed at {spec.pass_mark:g} or above for {held[-1]:.1f} min" if held else
-          f"The match was below {spec.pass_mark:g} from the start")
-    return 0
-
-
-def _follow(args, player, source, fs, spec, about, errors) -> int:
-    """`match --chirps`: calibration passes with chirps inside the song, each followed by a test, and a test some minutes later."""
-    from .follow import degrees, run_follow
-
-    def say(text):
-        print(f"{datetime.now():%H:%M:%S}  {text}", flush=True)
-
-    def result(t):
-        p = t.report.main
-        say(f"   match {t.match:.3f}, leaves {p.match.residual_pct:.0f} %  (expected {t.drive.predicted:.3f}; correction alone "
-            f"{t.drive.without_error:.3f})  " + "  ".join(f"{a:.0f}: {r:.2f}" for a, _, r, _ in p.octaves))
-        say(f"   air, per mille: made for {1e3 * t.drive.stretch:+.2f}, was {' '.join(f'{1e3 * r.stretch:+.2f}' for r in t.heard.readings)}"
-            f"  | {t.report.timing_text()[0]}  | recording peak {t.report.summary()['rec_peak_dbfs']:.1f} dBFS")
-
-    keep_awake(True)
-    try:
-        out = run_follow(player, source, fs, spec, args.sweep_level, args.chirps, args.passes, args.later, args.max_boost,
-                         args.cancel_error, CAPTURE_DIR, about, say, result)
-    except (ValueError, *errors) as err:
-        say(f"Aborted: {err}")
-        return 2
-    finally:
-        keep_awake(False)
-    for t in out.tests:
-        print(f"  {'PASS' if t.match >= spec.pass_mark else 'FAIL'}  {t.match:.3f}  {t.label}  "
-              f"(air {degrees(t.stretch - t.drive.stretch):+.1f} C from what it was made for)")
-    return 0
-
-
-def keep_awake(on: bool) -> None:
-    """Ask Windows not to go to sleep while a long run waits. It lapses by itself when the program ends."""
-    if sys.platform == "win32":
-        import ctypes
-
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
-
-
-def cmd_match(args) -> int:
-    """Play a passage of a song, with a calibration just before it or without, and compare the recording with the file."""
-    from .match import MatchSpec, run_hold, run_match
-    from .music import load_excerpt
-    from .sweep import DEFAULT_PILOT_HZ, SweepSpec
-    from .waveform import WHOLE_ROOM
-
-    fs = 48000
-    try:
-        periods = None if args.calibrate is None else WHOLE_ROOM if args.calibrate.lower() == "room" else float(args.calibrate)
-        if periods is not None and periods != WHOLE_ROOM and not 1.0 <= periods <= 1000.0:
-            raise ValueError("--calibrate takes a number of periods (1 or more), or: room")
-        spec = MatchSpec(band=(args.band[0], args.band[1]), lead_in_s=args.lead_in, periods=periods, pass_mark=args.pass_mark)
-        sweep = SweepSpec(level_dbfs=args.sweep_level, pilot_hz=DEFAULT_PILOT_HZ, lead_in_s=args.lead_in)
-        if periods is not None and args.shared:
-            raise ValueError("a calibrated run needs exclusive mode: through the Windows mixer Equalizer APO would "
-                             "correct the sound a second time")
-        if args.hold and (periods is None or not all(0 < m <= 240 for m in args.hold)):
-            raise ValueError("--hold takes minutes, up to 240, and needs --calibrate")
-        if args.chirps is not None and (periods is None or not 2 <= args.chirps <= 12 or not 1 <= args.passes <= 5
-                                        or not 0 <= args.later <= 240):
-            raise ValueError("--chirps takes 2 to 12, with --calibrate, 1 to 5 --passes and up to 240 minutes for --later")
-        if args.chirps and args.hold:
-            raise ValueError("choose either --chirps or --hold")
-        source = load_excerpt(args.file, fs, args.start, args.dur, min(args.peak, -1.0))
+        spec = TestSpec(level_dbfs=args.level, dur=args.dur, lead_in_s=args.lead_in)
+        model = DistortionModel.load(args.model) if args.model else None
     except (ValueError, OSError) as err:
         print(f"Not played: {err}")
         return 2
-    about = {"file": args.file.name, "file_path": str(args.file.resolve()), "start_s": args.start}
     if args.sim:
-        from .sim import simulate_chain
+        from .sim import panel_speaker, simulate_chain
 
-        def player(samples):
-            return simulate_chain(samples, fs, fs, ppm=args.ppm, noise_dbfs=-75.0)[0], fs, {"source": f"simulation, {args.ppm:+.1f} ppm"}
-
-        errors = ()
+        def play(x):
+            y = panel_speaker(x, args.fs)
+            rec, _ = simulate_chain(y, args.fs, args.fs, ppm=args.ppm, channel=False, nonlinearity=0.0, noise_dbfs=-70.0)
+            return rec, args.fs, {"source": f"simulated panel, {args.ppm:+.1f} ppm", "channel": side}
     else:
         from .audio_io import ExclusiveModeError, SilentInputError, find_device, play_record
 
         out_dev, in_dev = find_device(args.out, "output"), _input_device(getattr(args, "in"))
-        fs_rec, cal = int(in_dev.default_fs), {}
-        if not _add_calibration(args, in_dev.name, cal):
+        fs_rec, extra = int(in_dev.default_fs), {}
+        if not _add_calibration(args, in_dev.name, extra):
             return 2
-        errors = (SilentInputError, ExclusiveModeError)
+        print(f"Playing on '{out_dev.name}', {side}, at {spec.level_dbfs:.0f} dBFS; recording '{in_dev.name}'.")
 
-        def player(samples):
-            cap = play_record(out_dev, in_dev, samples, fs, fs_rec, out_channel=args.channel, prefer_exclusive=not args.shared)
-            return cap.rec, fs_rec, {
-                "source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
-                "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
-                "channel": ("Left", "Right")[args.channel] if args.channel in (0, 1) else f"Channel {args.channel}", **cal}
+        def play(x):
+            try:
+                cap = play_record(out_dev, in_dev, x, args.fs, fs_rec, out_channel=args.channel, prefer_exclusive=not args.shared)
+            except (SilentInputError, ExclusiveModeError) as err:
+                raise ValueError(err) from err
+            return cap.rec, fs_rec, {"source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
+                                     "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
+                                     "channel": side, **extra}
 
-    if args.chirps:
-        return _follow(args, player, source, fs, spec, about, errors)
-    if args.hold:
-        return _hold(args, run_hold, player, source, fs, spec, sweep, about, errors)
+    def keep(kind, rec, fs_rec, info):
+        if not args.sim:
+            print(f"Recording kept in {save_recording(CAPTURE_DIR, kind, spec, args.fs, rec, fs_rec, info)}")
+
     try:
-        rep = run_match(player, source, fs, spec, sweep, max_boost_db=args.max_boost, plain=not args.no_plain,
-                        folder=CAPTURE_DIR, about=about, say=print)
-    except (ValueError, *errors) as err:
-        print(f"Aborted: {err}")
+        res = run_distortion(play, args.fs, spec, model, args.label or side, say=lambda t: print(t, flush=True), keep=keep)
+    except ValueError as err:
+        print(f"Stopped: {err}")
         return 2
-    s = rep.summary()
-    rows = [("Song", f"{args.file.name}, {args.start:.1f} s to {args.start + s['seconds']:.1f} s, "
-                     f"{spec.band[0]:.0f} to {spec.band[1]:.0f} Hz")]
-    for p in rep.passages:
-        rows.append((f"Match, {p.name}", f"{p.match.correlation:.3f}, leaves {p.match.residual_pct:.0f} %"
-                     + (f"  (predicted {p.predicted:.3f})" if np.isfinite(p.predicted) else "")))
-        rows.append(("  by octave", "  ".join(f"{a:.0f}: {r:.2f}" for a, _, r, _ in p.octaves)))
-    rows += [("Timing window", s["timing_window"] or "not calibrated"),
-             ("Markers found", f"{s['markers_found']} of {s['markers_total']}"), ("Lost samples", s["timing"]),
-             ("Clock drift", f"{s['drift_ppm']:+.2f} ppm"),
-             ("Recording peak", f"{s['rec_peak_dbfs']:.1f} dBFS" + ("  CLIPPED" if s["clipped"] else "")),
-             ("Microphone calibration", s["mic_calibration"])]
-    if "sweep_to_song_s" in rep.info:
-        rows.append(("Sweep to song", f"{rep.info['sweep_to_song_s']:.0f} s"))
-    rows += [(k.replace("_", " "), str(rep.info[k])) for k in ("out_mode", "in_mode", "stream_flags") if k in rep.info]
-    width = max(len(r[0]) for r in rows)
-    for name, val in rows:
-        print(f"  {name:<{width}}  {val}")
-    print(f"{'PASS' if rep.passed else 'FAIL'}: {rep.main.match.correlation:.3f} against a pass mark of {spec.pass_mark:g}")
-    print(f"Saved {rep.info['saved_to']}")
+    m = res.model
+    print(f"\n  {'dB, relative to the tones played':46}{'plain':>8}{'corrected':>11}{'lower by':>10}")
+    for r in res.rows():
+        after = f"{r['after']:11.1f}{r['before'] - r['after']:10.1f}" if res.corrected else f"{'-':>11}{'-':>10}"
+        print(f"  {r['what']:46}{r['before']:8.1f}{after}")
+    print("  Noise alone would read, 2nd harmonic: " + ", ".join(
+        f"{n:.0f}" for n in (_band_median(res.plain.f, res.plain.noise_db, lo, hi) for lo, hi in ((40, 60), (60, 100), (100, 200), (200, 500)))) + " dB")
+    print(f"  Model: panel resonance {m.f0:.0f} Hz, q {m.q:.2f}; leaves {100 * m.probe_error:.0f} % of the sum and difference tones unexplained")
+    if not m.trusted:
+        print("No correction: the model does not explain what was heard. Either there is too little distortion to measure at this\n"
+              "level, or it does not come from the panel's movement: the microphone or the receiver may be making it.")
+        return 1
+    if not args.model:
+        if args.sim and not args.save:
+            print("Simulation: the model is not saved")
+        else:
+            print(f"Saved {m.save(args.save or CAPTURE_DIR.parent / 'corrections')}")
     return 0
+
+
+def _band_median(f, v, lo, hi) -> float:
+    sel = (f >= lo) & (f < hi) & np.isfinite(v)
+    return float(np.median(v[sel])) if np.any(sel) else float("nan")
 
 
 def cmd_export(args) -> int:
@@ -574,6 +457,16 @@ def cmd_export(args) -> int:
     from .correct import Correction
 
     left, right = Correction.load(args.left), Correction.load(args.right)
+    models = None
+    if args.distortion:
+        from .distortion import DistortionModel
+
+        models = [DistortionModel.load(p) for p in args.distortion]
+        for side, m in zip(("Left", "Right"), models):
+            print(f"  Distortion, {side.lower():5}  {m.label or 'no label'}: {Path(m.path).stem}, for a volume {args.volume:+.1f} dB from when it was measured")
+    elif args.volume:
+        print("--volume only means something together with --distortion")
+        return 2
     songs, left_out = find_songs(args.song)
     for q in left_out:
         print(f"  {q.name}: skipped, " + ("it is already a corrected copy" if is_corrected_copy(q) else "it is not a WAV file"))
@@ -599,8 +492,11 @@ def cmd_export(args) -> int:
         print(f"  {Path(info['path']).name}")
         print(f"      {info['seconds']:.0f} s, {info['channels']} channels, {info['sample_rate']} Hz, {info['bits']} bit; "
               f"trim {info['trim_db']:.1f} dB (peak {info['peak_before_dbfs']:.1f} -> {info['peak_after_dbfs']:.1f} dBFS)")
+        for side, d in zip(("left", "right"), info["distortion"] or ()):
+            print(f"      distortion, {side}: {100 * d['share']:.0f} % of the correction used; panel movement reaches "
+                  f"{d['movement_db']:+.1f} dB of what was measured, and is beyond it {d['beyond_measured_pct']:.1f} % of the time")
 
-    results = correct_songs(left, right, jobs, on_result=report)
+    results = correct_songs(left, right, jobs, on_result=report, distortion=models, volume_db=args.volume)
     done = sum(1 for r in results if r and r["ok"])
     failed = len(results) - done
     print(f"{done} written to {Path(args.out).parent if args.out else out_dir}" + (f", {failed} not written" if failed else ""))
@@ -621,7 +517,6 @@ def cmd_apo(args) -> int:
         ("Folder", str(info["folder"])),
         ("Exact filter at", ", ".join(f"{fs} Hz" for fs in info["rates"]) or "no rate: graphic equaliser only"),
         ("Headroom", f"{info['preamp_db']:.1f} dB"),
-        ("Delay", f"{info['delay_ms']:.0f} ms" if info["delay_ms"] > 0 else "none"),
         ("Device line", info["device"] or "none: every device Equalizer APO is installed on"),
         ("Line for config.txt", info["include"]),
     ]
@@ -657,39 +552,6 @@ def main(argv=None) -> int:
     w.add_argument("--ppm", type=float, default=100.0)
     w.set_defaults(func=cmd_sweep)
 
-    t = sub.add_parser("match", help="play a passage of a song and compare the recording with the file: pass or fail")
-    t.add_argument("file", type=Path)
-    t.add_argument("--start", type=float, default=30.0, help="where the passage starts, s")
-    t.add_argument("--dur", type=float, default=15.0, help="its length, s")
-    t.add_argument("--peak", type=float, default=-6.0, help="level of its largest peak, dBFS (cannot exceed -1)")
-    t.add_argument("--calibrate", metavar="WINDOW", help="sweep first and play the passage through a correction designed from it: "
-                                                         "the timing window in periods, or: room")
-    t.add_argument("--no-plain", action="store_true", help="with --calibrate: do not play the passage uncorrected as well")
-    t.add_argument("--hold", type=float, nargs="+", metavar="MIN",
-                   help="with --calibrate: play the corrected passage again this many minutes after the sweep, to see how long "
-                        "one calibration lasts")
-    t.add_argument("--chirps", type=int, metavar="N",
-                   help="with --calibrate: calibrate with N chirps of 2 s in pauses of the passage (4 is a good number), follow the "
-                        "air; each calibration pass is followed by a test")
-    t.add_argument("--cancel-error", action="store_true",
-                   help="with --chirps: also cancel what was wrong at the playing before (helps only if it is the same each time)")
-    t.add_argument("--passes", type=int, default=2, help="calibration passes with --chirps (2)")
-    t.add_argument("--later", type=float, default=5.0, metavar="MIN",
-                   help="with --chirps: test again this long after the last chirp, as it was and re-timed from the song (5; 0: not)")
-    t.add_argument("--max-boost", type=float, default=6.0, help="largest boost of the correction, dB")
-    t.add_argument("--sweep-level", type=float, default=-30.0, help="sweep level, dBFS (cannot exceed -20)")
-    t.add_argument("--band", type=float, nargs=2, default=(50.0, 8000.0), metavar=("LO", "HI"), help="band compared and corrected, Hz")
-    t.add_argument("--pass-mark", type=float, default=0.95, help="the match to reach (0.95)")
-    t.add_argument("--lead-in", type=float, default=0.5, help="seconds before the first marker (about 10 for a Bluetooth speaker)")
-    t.add_argument("--out", default="realtek")
-    t.add_argument("--in", default="auto", help="input device name fragment (default: the UMIK if connected, else the fifine)")
-    t.add_argument("--cal", default="auto", help=CAL_HELP)
-    t.add_argument("--channel", type=int, default=0)
-    t.add_argument("--shared", action="store_true", help="go through the Windows mixer, and so through Equalizer APO if it is on")
-    t.add_argument("--sim", action="store_true")
-    t.add_argument("--ppm", type=float, default=100.0)
-    t.set_defaults(func=cmd_match)
-
     a = sub.add_parser("apo", help="write a left and a right correction as files for Equalizer APO")
     a.add_argument("--left", type=Path, required=True, help="correction for the left speaker (.npz)")
     a.add_argument("--right", type=Path, required=True, help="correction for the right speaker (.npz)")
@@ -707,7 +569,28 @@ def main(argv=None) -> int:
     e.add_argument("--out", type=Path, help="exact file to write, for one song")
     e.add_argument("--out-dir", type=Path, help="folder to write to (default: corrected\\)")
     e.add_argument("--suffix", default="corrected", help="what goes in brackets after the song's name (default: corrected)")
+    e.add_argument("--distortion", type=Path, nargs=2, metavar=("LEFT", "RIGHT"),
+                   help="also take out each speaker's distortion, with these models (from the distortion command)")
+    e.add_argument("--volume", type=float, default=0.0, metavar="DB",
+                   help="with --distortion: how much higher (+) or lower (-) the volume control will be than in the measurement, dB")
     e.set_defaults(func=cmd_export)
+
+    x = sub.add_parser("distortion", help="measure a speaker's own distortion and test cancelling it beforehand")
+    x.add_argument("--level", type=float, default=-26.0, help="test level, dBFS (cannot exceed -20)")
+    x.add_argument("--dur", type=float, default=10.0, help="sweep length, s")
+    x.add_argument("--model", type=Path, help="test this saved model instead of fitting a new one, for example at another level")
+    x.add_argument("--save", type=Path, help="folder for the model (default: corrections\\)")
+    x.add_argument("--label", default="", help="what the model is for (default: Left or Right)")
+    x.add_argument("--lead-in", type=float, default=0.5, help="seconds before the first marker")
+    x.add_argument("--fs", type=int, default=48000, help="playback sample rate")
+    x.add_argument("--out", default="realtek")
+    x.add_argument("--in", default="auto", help="input device name fragment (default: the UMIK if connected, else the fifine)")
+    x.add_argument("--cal", default="auto", help=CAL_HELP)
+    x.add_argument("--channel", type=int, default=0, help="0: left speaker, 1: right")
+    x.add_argument("--shared", action="store_true", help="go through the Windows mixer, and so through Equalizer APO if it is on")
+    x.add_argument("--sim", action="store_true", help="a simulated panel that distorts; no sound")
+    x.add_argument("--ppm", type=float, default=60.0)
+    x.set_defaults(func=cmd_distortion)
 
     m = sub.add_parser("music", help="play a music excerpt, record it and compare with the original")
     m.add_argument("--file", type=Path, required=True, help="WAV file")
@@ -729,10 +612,6 @@ def main(argv=None) -> int:
 
     c = sub.add_parser("correct", help="design a correction from a music or sweep capture; optionally write a corrected song")
     c.add_argument("--capture", type=Path, required=True, help="music or sweep capture (.npz) to design from")
-    c.add_argument("--timing", metavar="PERIODS",
-                   help="sweep captures: correct timing as well as level, with a window of this many periods (4 is mostly the "
-                        "speaker, more takes in the room), or: room")
-    c.add_argument("--check", type=Path, help="another sweep of the same speaker, to test the correction's waveform match on")
     c.add_argument("--song", type=Path, help="WAV file to write a corrected copy of")
     c.add_argument("--out", type=Path, help="where to write it (default: corrected\\<name> (corrected).wav)")
     c.add_argument("--band", type=float, nargs=2, default=[200.0, 8000.0], metavar=("LO", "HI"),
