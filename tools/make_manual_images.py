@@ -183,6 +183,17 @@ def main() -> int:
                                       {"source": "simulation, +100 ppm, with distortion"}, gate_ms=1.0))
     full("full_sweep.png")
     panel(win._left_area, "panel_sweep_controls.png")
+    # --- several sweeps averaged: the left JBL at three positions
+    spots = [ROOT / "captures" / f"sweep_{n}.npz" for n in ("20261223_180446", "20261225_145013", "20261225_154745")]
+    if all(p.exists() for p in spots):
+        from speakercal.average import average_captures
+        from speakercal.average_ui import AverageDialog
+
+        view = AverageDialog(win, average_captures(spots, (50.0, 8000.0)))
+        view.show()
+        settle()
+        view.grab().save(str(OUT / "average.png"))
+        view.close()
     win.set_mode(0)
 
     win.close()

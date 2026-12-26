@@ -574,7 +574,7 @@
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli correct --capture "captures\music_YYYYMMDD_HHMMSS.npz" --song "C:\path\to\song.wav"</code></pre>
 <div class="scroll"><table>
   <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
-  <tr><td><code>--capture</code></td><td>required</td><td>The music or sweep capture to design from</td></tr>
+  <tr><td><code>--capture</code></td><td>required</td><td>The music or sweep capture to design from. Several sweeps of one speaker, separated by spaces, are averaged: see <a href="#average">Averaging several positions</a>.</td></tr>
   <tr><td><code>--song</code></td><td>none</td><td>WAV file to write a corrected copy of. Without it, only the correction is saved.</td></tr>
   <tr><td><code>--out</code></td><td><code>corrected\&lt;name&gt; (corrected).wav</code></td><td>Where to write the corrected song</td></tr>
   <tr><td><code>--band</code></td><td>200 8000</td><td>Band to correct, Hz</td></tr>
@@ -655,6 +655,7 @@
   <tr><td><code>speakercal\music.py</code>, <code>music_ui.py</code></td><td>Music runs and their front panel mode</td></tr>
   <tr><td><code>speakercal\separate.py</code></td><td>Splitting the residual: model-length sweep and repeat passes</td></tr>
   <tr><td><code>speakercal\correct.py</code></td><td>Linear correction: design, filter, corrected WAV</td></tr>
+  <tr><td><code>speakercal\average.py</code>, <code>average_ui.py</code></td><td>One correction from sweeps at several positions, and its window</td></tr>
   <tr><td><code>speakercal\distortion.py</code></td><td>Distortion correction: the test, the model, and its use on a signal</td></tr>
   <tr><td><code>tests\</code></td><td>Automated tests against the simulator</td></tr>
   <tr><td><code>captures\</code></td><td>Saved runs, named <code>sync_</code>, <code>music_</code>, <code>sweep_</code> or <code>distortion_YYYYMMDD_HHMMSS.npz</code>.</td></tr>
@@ -1198,6 +1199,7 @@
     <tr><td>Timing pilot</td><td>Ticked: a quiet steady tone, 12 kHz at &minus;40 dBFS, plays along with the markers and the sweep, so that single samples lost by the recording device can be found and undone. It is heard as a faint whistle. See <a href="#pilot">Lost samples and the timing pilot</a>. Ticked by default.</td></tr>
     <tr><td>Lead-in</td><td>Time before the first marker, 0.5 to 30 s. Half a second is enough for a wired device. Set 10 s for a Bluetooth speaker, with the Timing pilot ticked: see <a href="#bluetooth">Bluetooth speakers</a>.</td></tr>
     <tr><td>SINGLE, Simulated chain, Load capture...</td><td>As in the other modes. Captures are saved as <code>captures\sweep_....npz</code>.</td></tr>
+    <tr><td>Average several sweeps...</td><td>Designs one correction from sweeps at several microphone positions: see <a href="#average">Averaging several positions</a>. It uses the Band and Max boost set here.</td></tr>
     <tr><td>Design from this sweep, Max boost</td><td>Designs a correction from the response with the room and puts it in hand for Music run mode, where it can be verified and applied. Max boost starts at 6 dB here.</td></tr>
     <tr><td>View corrections...</td><td>Opens the correction viewer.</td></tr>
     <tr><td>Correct songs...</td><td>Opens the <a href="#correct-songs">Correct songs</a> window.</td></tr>
@@ -1238,6 +1240,25 @@
 <h3 id="band-low">The low limit of the Band</h3>
 <p>For a correction, set it as low as the speaker plays well: about 50 Hz for the JBL PartyBox. A correction that stops at 200 Hz leaves the bass as it was. On the JBL that was a hump of 5 to 6 dB (left) and 4 to 5 dB (right) at 63 to 80 Hz, under a midrange and treble that were now flat, and the corrected sound was heard as a bit muffled. Do not go below the frequency where the output falls away, or the correction spends its boost there.</p>
 <p>Measure again after moving the speakers or the seat. A pair made for one position of the JBL would have left 3.1 dB rms of unevenness at another, hardly better than no correction (calculated, 50 to 8000 Hz).</p>
+
+<h3 id="average">Averaging several positions</h3>
+<p>A sweep at one position holds dips and peaks that belong to that spot. A correction designed from it is good there and can be worse than none a short way off. <b>Average several sweeps...</b> designs one correction from sweeps of the same speaker with the microphone at several positions. What the positions share, the speaker and the broad effect of the room, stays; what belongs to one spot is averaged down.</p>
+<ol>
+  <li>Set the <b>Channel</b>, the <b>Mic cal</b> file and the output device, and leave them. Leave the speaker where it is.</li>
+  <li>Press <b>SINGLE</b> with the microphone where your head would be, then at about four more places around it, 20 to 50 cm apart, at different heights as well. Point it the same way each time.</li>
+  <li>Set the <b>Band</b> and the largest boost, press <b>Average several sweeps...</b>, and choose the captures (hold Ctrl for several).</li>
+  <li>Read the table, give the correction a label, and press <b>Save correction</b>. Nothing is saved before that. Repeat for the other speaker.</li>
+</ol>
+<figure><img src="images/average.png" alt="The averaging window: each spot, their average, the correction, and a table"><figcaption><b>The averaging window.</b> Left JBL PartyBox, 50 to 8000 Hz. These three sweeps are from days when the speaker itself had been moved, a harder case than moving only the microphone.</figcaption></figure>
+<div class="scroll"><table>
+  <tr><th>Column</th><th>Meaning</th></tr>
+  <tr><td>Level</td><td>How much louder this spot was than the first. It is taken off before averaging, so a nearer spot does not count for more.</td></tr>
+  <tr><td>As measured</td><td>Unevenness of the response with the room, inside the Band, dB rms</td></tr>
+  <tr><td>Corrected</td><td>The same, predicted with the averaged correction. It reads a little too well, because the correction was designed from this spot among others.</td></tr>
+  <tr><td>Fair test</td><td>The same, predicted with a correction designed from the other spots only. This is what to expect at a place you did not measure. If it is not lower than As measured, the window says so, and the correction is not worth using.</td></tr>
+</table></div>
+<p>What is averaged is the power at each frequency. Sweeps that differ in channel, output device, microphone, calibration file, or shared against exclusive mode are refused. The software cannot know where the microphone stood: if the sweeps differ by less than 0.5 dB rms it asks whether they were all made at one position.</p>
+<p>In a calculation with a known speaker and one strong reflection, five spots averaged gave a correction that did as well at four new spots as knowing the speaker exactly (3.1 dB rms left, all of it the reflection; 3.6 dB uncorrected). A correction from one spot made the new spots worse, 4.5 dB. On the three JBL sweeps in the picture the fair test gained only 0 to 0.4 dB: two spots are too few to design from, and the speaker had moved. It has not yet been tried with five positions around a seat.</p>
 
 <h3 id="pilot">Lost samples and the timing pilot</h3>
 <p>A recording device can lose or repeat a single sample now and then. The UMIK-1 on the development laptop lost one about every 6 seconds (section 18). One sample is 21 &micro;s, far too little to hear, but it matters to a sweep: every frequency after the lost sample is measured one sample early against the frequencies before it.</p>

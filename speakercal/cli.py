@@ -261,19 +261,35 @@ def cmd_music(args) -> int:
 
 def cmd_correct(args) -> int:
     """Design a correction from a saved music or sweep capture and, optionally, write a corrected copy of a song."""
+    from .average import average_captures
     from .correct import design_correction, export_corrected_wav, flatness_db
     from .mic_cal import mic_title
     from .music import load_music_capture
     from .sweep import load_sweep_capture
 
     band = (args.band[0], args.band[1])
-    with np.load(args.capture, allow_pickle=False) as d:
-        sweep = "sweep_spec" in d.files
-    print(f"Analysing {args.capture.name} ...")
-    rep = load_sweep_capture(args.capture, band=band) if sweep else load_music_capture(args.capture, band)
-    about = dict(max_boost_db=args.max_boost, max_cut_db=args.max_cut, fraction=args.smooth, source=args.capture.name,
-                 label=args.label or rep.info.get("channel", ""), mic=mic_title(rep.info))
-    corr = design_correction(rep.f, rep.h_room if sweep else rep.h, band, **about)
+    limits = dict(max_boost_db=args.max_boost, max_cut_db=args.max_cut, fraction=args.smooth)
+    if len(args.capture) > 1:
+        try:
+            avg = average_captures(args.capture, band, print, label=args.label, **limits)
+        except ValueError as err:
+            print(err)
+            return 2
+        corr = avg.correction
+        print("\n  Unevenness, dB rms          as measured   corrected   by a correction not designed from it")
+        for s in avg.spots:
+            print(f"  {s.name:<26}  {s.before:11.1f}  {s.after:10.1f}  {s.fair:10.1f}")
+        print(f"  {'Mean':<26}  {avg.before:11.1f}  {avg.after:10.1f}  {avg.fair:10.1f}\n")
+        for w in avg.warnings():
+            print(f"  Note: {w}")
+    else:
+        capture = args.capture[0]
+        with np.load(capture, allow_pickle=False) as d:
+            sweep = "sweep_spec" in d.files
+        print(f"Analysing {capture.name} ...")
+        rep = load_sweep_capture(capture, band=band) if sweep else load_music_capture(capture, band)
+        corr = design_correction(rep.f, rep.h_room if sweep else rep.h, band, source=capture.name,
+                                 label=args.label or rep.info.get("channel", ""), mic=mic_title(rep.info), **limits)
     path = corr.save(CAPTURE_DIR.parent / "corrections")
     inb = (corr.f >= band[0]) & (corr.f <= band[1])
     rows = [
@@ -611,7 +627,9 @@ def main(argv=None) -> int:
     m.set_defaults(func=cmd_music)
 
     c = sub.add_parser("correct", help="design a correction from a music or sweep capture; optionally write a corrected song")
-    c.add_argument("--capture", type=Path, required=True, help="music or sweep capture (.npz) to design from")
+    c.add_argument("--capture", type=Path, nargs="+", required=True,
+                   help="music or sweep capture (.npz) to design from; or several sweeps of one speaker from different "
+                        "microphone positions, to average")
     c.add_argument("--song", type=Path, help="WAV file to write a corrected copy of")
     c.add_argument("--out", type=Path, help="where to write it (default: corrected\\<name> (corrected).wav)")
     c.add_argument("--band", type=float, nargs=2, default=[200.0, 8000.0], metavar=("LO", "HI"),

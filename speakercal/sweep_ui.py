@@ -44,7 +44,7 @@ class SweepPanel:
         self.controls = self._build_controls()
         self.plots = self._build_plots()
         self.meas_widget = self._build_measurements()
-        win.busy_widgets += [self.btn_run, self.btn_sim, self.btn_load]
+        win.busy_widgets += [self.btn_run, self.btn_sim, self.btn_load, self.btn_average]
 
     # ---------------------------------------------------------------- panels
     def _build_controls(self) -> QtWidgets.QWidget:
@@ -118,6 +118,10 @@ class SweepPanel:
         row.addWidget(self.btn_design, 1)
         row.addWidget(self.sp_boost)
         cv.addLayout(row)
+        self.btn_average = QtWidgets.QPushButton("Average several sweeps...")
+        self.btn_average.setToolTip("Design one correction from sweeps of the same speaker with the microphone at several\n"
+                                    "positions, about five around the seat. Uses the Band and the largest boost set here.")
+        cv.addWidget(self.btn_average)
         self.btn_view = QtWidgets.QPushButton("View corrections...")
         cv.addWidget(self.btn_view)
         self.btn_batch = QtWidgets.QPushButton("Correct songs...")
@@ -131,6 +135,7 @@ class SweepPanel:
         self.btn_sim.clicked.connect(self.run_sim)
         self.btn_load.clicked.connect(self._load_dialog)
         self.btn_design.clicked.connect(self.design_from_sweep)
+        self.btn_average.clicked.connect(self._average_dialog)
         self.btn_view.clicked.connect(lambda: self.win.music.open_viewer())
         self.btn_batch.clicked.connect(lambda: self.win.music.open_batch())
         self.sp_gate.valueChanged.connect(self._gate_changed)
@@ -348,8 +353,42 @@ class SweepPanel:
         about = dict(max_boost_db=self.sp_boost.value(), source=source, label=rep.info.get("channel", ""), mic=mic_title(rep.info))
         try:
             c = design_correction(rep.f, rep.h_room, self._band(), **about)
+        except ValueError as err:
+            self.win._status(f"Correction: {err}", BAD)
+            return
+        self._keep_correction(c)
+
+    def _average_dialog(self):
+        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
+            self.win, "Choose the sweeps of one speaker (hold Ctrl for several)", str(CAPTURE_DIR), "Sweeps (sweep_*.npz)")
+        if paths:
+            self.average_sweeps([Path(p) for p in paths])
+
+    def average_sweeps(self, paths: list[Path]):
+        from .average import average_captures
+
+        try:
+            band = self._band()
+        except ValueError as err:
+            self.win._status(f"Average: {err}", BAD)
+            return
+        boost = float(self.sp_boost.value())
+        self.win._start(lambda: average_captures(paths, band, self.win.worker.progress.emit, max_boost_db=boost),
+                        f"Averaging {len(paths)} sweeps ...", self.on_average)
+
+    def on_average(self, avg):
+        from .average_ui import AverageDialog
+
+        self.win._status(f"{len(avg.spots)} sweeps averaged", GOOD)
+        self.average_view = AverageDialog(self.win, avg)
+        self.average_view.accepted.connect(lambda: self._keep_correction(avg.correction))
+        self.average_view.open()
+
+    def _keep_correction(self, c):
+        """Save a correction and put it in hand for Music run mode."""
+        try:
             path = c.save(CORRECTION_DIR)
-        except (ValueError, OSError) as err:
+        except OSError as err:
             self.win._status(f"Correction: {err}", BAD)
             return
         music = self.win.music

@@ -46,6 +46,23 @@ def test_sweep_mode_shows_a_sweep_and_designs_from_it(win, tmp_path, monkeypatch
     assert win.sweep.meas["gate"].text().startswith("3.0")
     win.sweep.design_from_sweep()
     assert win.music.correction is not None and len(list((tmp_path / "corrections").glob("correction_*.npz"))) == 1
+    # Several sweeps, averaged on the worker thread: nothing is saved until the result is accepted.
+    second = tmp_path / "sweep_2.npz"
+    second.write_bytes(path.read_bytes())
+    win.sweep.average_sweeps([path, second])
+    win.worker.wait()
+    QtWidgets.QApplication.processEvents()
+    view = win.sweep.average_view
+    assert view.isVisible() and view.table.rowCount() == 3 and "one position" in view.note.text()
+    assert len(list((tmp_path / "corrections").glob("correction_*.npz"))) == 1
+    view.ed_label.setText("Left seat")
+    monkeypatch.setattr(sweep_ui, "CORRECTION_DIR", tmp_path / "averaged")
+    view.btn_save.click()
+    assert win.music.correction.label == "Left seat" and len(list((tmp_path / "averaged").glob("correction_*.npz"))) == 1
+    win.sweep.average_sweeps([path, path])  # refused, with a message
+    win.worker.wait()
+    QtWidgets.QApplication.processEvents()
+    assert "twice" in win.lbl_status.text()
     f = np.linspace(0.0, 24000.0, 4097)
     win.music.correction = design_correction(f, np.ones_like(f))  # another one in hand
     win.music._correction_changed()
