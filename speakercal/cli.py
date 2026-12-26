@@ -10,6 +10,7 @@ import argparse
 import json
 import sys
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -414,9 +415,77 @@ def cmd_sweep(args) -> int:
     return 0
 
 
+def _hold(args, run_hold, player, source, fs, spec, sweep, about, errors) -> int:
+    """`match --hold`: one calibration, played again after each of the given minutes."""
+
+    def say(text):
+        print(f"{datetime.now():%H:%M:%S}  {text}", flush=True)
+
+    def point(age, rep):
+        if isinstance(rep, str):
+            say(f"   {age:5.1f} min: no reading. {rep}")
+            return
+        p = rep.main
+        say(f"   {age:5.1f} min: match {p.match.correlation:.3f}, leaves {p.match.residual_pct:.0f} %  "
+            + "  ".join(f"{a:.0f}: {r:.2f}" for a, _, r, _ in p.octaves) + f"  | {rep.timing_text()[0]}")
+
+    keep_awake(True)
+    try:
+        out = run_hold(player, source, fs, spec, args.hold, sweep, args.max_boost, CAPTURE_DIR, about, say, point)
+    except (ValueError, *errors) as err:
+        say(f"Aborted: {err}")
+        return 2
+    finally:
+        keep_awake(False)
+    good = [(a, r.main.match.correlation) for a, r in out.points if not isinstance(r, str)]
+    held = [a for i, (a, m) in enumerate(good) if all(x >= spec.pass_mark for _, x in good[: i + 1])]
+    print(f"Predicted by the first sweep: {next((r.main.predicted for _, r in out.points if not isinstance(r, str)), float('nan')):.3f}")
+    print(f"By the sweep at the end, the same correction now gives {out.old_after:.3f}, and a new one would give {out.new_after:.3f}")
+    print(f"The match stayed at {spec.pass_mark:g} or above for {held[-1]:.1f} min" if held else
+          f"The match was below {spec.pass_mark:g} from the start")
+    return 0
+
+
+def _follow(args, player, source, fs, spec, about, errors) -> int:
+    """`match --chirps`: calibration passes with chirps inside the song, each followed by a test, and a test some minutes later."""
+    from .follow import degrees, run_follow
+
+    def say(text):
+        print(f"{datetime.now():%H:%M:%S}  {text}", flush=True)
+
+    def result(t):
+        p = t.report.main
+        say(f"   match {t.match:.3f}, leaves {p.match.residual_pct:.0f} %  (expected {t.drive.predicted:.3f}; correction alone "
+            f"{t.drive.without_error:.3f})  " + "  ".join(f"{a:.0f}: {r:.2f}" for a, _, r, _ in p.octaves))
+        say(f"   air, per mille: made for {1e3 * t.drive.stretch:+.2f}, was {' '.join(f'{1e3 * r.stretch:+.2f}' for r in t.heard.readings)}"
+            f"  | {t.report.timing_text()[0]}  | recording peak {t.report.summary()['rec_peak_dbfs']:.1f} dBFS")
+
+    keep_awake(True)
+    try:
+        out = run_follow(player, source, fs, spec, args.sweep_level, args.chirps, args.passes, args.later, args.max_boost,
+                         args.cancel_error, CAPTURE_DIR, about, say, result)
+    except (ValueError, *errors) as err:
+        say(f"Aborted: {err}")
+        return 2
+    finally:
+        keep_awake(False)
+    for t in out.tests:
+        print(f"  {'PASS' if t.match >= spec.pass_mark else 'FAIL'}  {t.match:.3f}  {t.label}  "
+              f"(air {degrees(t.stretch - t.drive.stretch):+.1f} C from what it was made for)")
+    return 0
+
+
+def keep_awake(on: bool) -> None:
+    """Ask Windows not to go to sleep while a long run waits. It lapses by itself when the program ends."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
+
+
 def cmd_match(args) -> int:
     """Play a passage of a song, with a calibration just before it or without, and compare the recording with the file."""
-    from .match import MatchSpec, run_match
+    from .match import MatchSpec, run_hold, run_match
     from .music import load_excerpt
     from .sweep import DEFAULT_PILOT_HZ, SweepSpec
     from .waveform import WHOLE_ROOM
@@ -431,6 +500,13 @@ def cmd_match(args) -> int:
         if periods is not None and args.shared:
             raise ValueError("a calibrated run needs exclusive mode: through the Windows mixer Equalizer APO would "
                              "correct the sound a second time")
+        if args.hold and (periods is None or not all(0 < m <= 240 for m in args.hold)):
+            raise ValueError("--hold takes minutes, up to 240, and needs --calibrate")
+        if args.chirps is not None and (periods is None or not 2 <= args.chirps <= 12 or not 1 <= args.passes <= 5
+                                        or not 0 <= args.later <= 240):
+            raise ValueError("--chirps takes 2 to 12, with --calibrate, 1 to 5 --passes and up to 240 minutes for --later")
+        if args.chirps and args.hold:
+            raise ValueError("choose either --chirps or --hold")
         source = load_excerpt(args.file, fs, args.start, args.dur, min(args.peak, -1.0))
     except (ValueError, OSError) as err:
         print(f"Not played: {err}")
@@ -459,6 +535,10 @@ def cmd_match(args) -> int:
                 "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
                 "channel": ("Left", "Right")[args.channel] if args.channel in (0, 1) else f"Channel {args.channel}", **cal}
 
+    if args.chirps:
+        return _follow(args, player, source, fs, spec, about, errors)
+    if args.hold:
+        return _hold(args, run_hold, player, source, fs, spec, sweep, about, errors)
     try:
         rep = run_match(player, source, fs, spec, sweep, max_boost_db=args.max_boost, plain=not args.no_plain,
                         folder=CAPTURE_DIR, about=about, say=print)
@@ -585,6 +665,17 @@ def main(argv=None) -> int:
     t.add_argument("--calibrate", metavar="WINDOW", help="sweep first and play the passage through a correction designed from it: "
                                                          "the timing window in periods, or: room")
     t.add_argument("--no-plain", action="store_true", help="with --calibrate: do not play the passage uncorrected as well")
+    t.add_argument("--hold", type=float, nargs="+", metavar="MIN",
+                   help="with --calibrate: play the corrected passage again this many minutes after the sweep, to see how long "
+                        "one calibration lasts")
+    t.add_argument("--chirps", type=int, metavar="N",
+                   help="with --calibrate: calibrate with N chirps of 2 s in pauses of the passage (4 is a good number), follow the "
+                        "air; each calibration pass is followed by a test")
+    t.add_argument("--cancel-error", action="store_true",
+                   help="with --chirps: also cancel what was wrong at the playing before (helps only if it is the same each time)")
+    t.add_argument("--passes", type=int, default=2, help="calibration passes with --chirps (2)")
+    t.add_argument("--later", type=float, default=5.0, metavar="MIN",
+                   help="with --chirps: test again this long after the last chirp, as it was and re-timed from the song (5; 0: not)")
     t.add_argument("--max-boost", type=float, default=6.0, help="largest boost of the correction, dB")
     t.add_argument("--sweep-level", type=float, default=-30.0, help="sweep level, dBFS (cannot exceed -20)")
     t.add_argument("--band", type=float, nargs=2, default=(50.0, 8000.0), metavar=("LO", "HI"), help="band compared and corrected, Hz")

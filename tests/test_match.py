@@ -8,7 +8,7 @@ from scipy.signal import fftconvolve
 
 from speakercal import cli
 from speakercal.match import (
-    CORRECTED, PLAIN, MatchSpec, build_match_schedule, clear_of_pilot, compare, lay_out, load_match_capture, run_match,
+    CORRECTED, PLAIN, MatchSpec, build_match_schedule, clear_of_pilot, compare, lay_out, load_match_capture, run_hold, run_match,
 )
 from speakercal.sim import simulate_chain
 from speakercal.sweep import SweepSpec
@@ -170,6 +170,30 @@ def test_microphone_that_moves_during_the_song_is_still_refused():
 
     rep = run_match(play, song(), FS, MatchSpec())
     assert not rep.pilot.steady and rep.timing_text()[1] == "bad"
+
+
+def test_hold_sees_the_match_go_and_the_room_as_the_cause(tmp_path):
+    before, after = room(1, 0.02), room(2, 0.02)
+    streams, waits = player([before, before, before, after]), []  # sweep, 0 min, 1 min, then the room changes
+
+    def play(samples):
+        if len(streams.calls) == 3 and not lost:
+            lost.append(True)
+            raise OSError("the link dropped")
+        return streams(samples)
+
+    seen, lost = [], []
+    out = run_hold(play, song(), FS, MatchSpec(periods=WHOLE_ROOM), [5, 1, 9], folder=tmp_path, wait=waits.append,
+                   on_point=lambda age, rep: seen.append(rep))
+    values = [r if isinstance(r, str) else r.main.match.correlation for _, r in out.points]
+    assert values[0] > 0.95 and values[1] > 0.95
+    assert "the link dropped" in values[2]  # noted, and the run went on
+    assert values[3] < 0.9
+    assert out.old_after == pytest.approx(values[3], abs=0.02) and out.new_after > 0.95
+    assert len(waits) == 3 and waits == sorted(waits) and len(seen) == 4
+    assert len(list(tmp_path.glob("sweep_*.npz"))) >= 1
+    with pytest.raises(ValueError):
+        run_hold(play, song(), FS, MatchSpec(), [1])
 
 
 def test_uncalibrated_run():

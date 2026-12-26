@@ -608,6 +608,8 @@
   <tr><td><code>--peak</code></td><td>&minus;6</td><td>Level of its largest peak, dBFS. It is held to &minus;1 at most.</td></tr>
   <tr><td><code>--calibrate</code></td><td>none</td><td>Sweep first and correct: the timing window in periods, or <code>room</code></td></tr>
   <tr><td><code>--no-plain</code></td><td>off</td><td>With <code>--calibrate</code>: leave out the uncorrected passage</td></tr>
+  <tr><td><code>--hold</code></td><td>none</td><td>With <code>--calibrate</code>: play the corrected passage again this many minutes after the sweep, for example <code>--hold 1 5 15 30</code>, then sweep once more. Shows <a href="#match-hold">how long a calibration lasts</a>.</td></tr>
+  <tr><td><code>--chirps</code></td><td>none</td><td>With <code>--calibrate</code>: calibrate with this many 2 s chirps in pauses of the passage (4 is a good number), then test, following the air. Goes with <code>--passes</code> (2 calibration passes), <code>--later</code> (test again after 5 minutes; 0: not) and <code>--cancel-error</code> (off). See <a href="#match-chirps">Chirps inside the song</a>.</td></tr>
   <tr><td><code>--max-boost</code>, <code>--sweep-level</code></td><td>6, &minus;30</td><td>Largest boost of the correction, dB; level of the sweep, dBFS (above &minus;20 is refused)</td></tr>
   <tr><td><code>--band</code>, <code>--pass-mark</code></td><td>50 8000, 0.95</td><td>What is compared and corrected, Hz; the match to reach</td></tr>
   <tr><td><code>--lead-in</code>, <code>--cal</code>, <code>--out</code>, <code>--in</code>, <code>--channel</code>, <code>--shared</code>, <code>--sim</code></td><td></td><td>As for the sweep. <code>--shared</code> is refused together with <code>--calibrate</code>.</td></tr>
@@ -1449,6 +1451,60 @@
   <li><b>Comparing.</b> The passage is compared with the file as it is, before any correction. The delay is found by cross-correlation to a fraction of a sample. Only one gain and one delay are fitted, so nothing the speaker or the room does is excused.</li>
 </ul>
 
+<h3 id="match-hold">How long a calibration lasts</h3>
+<p>With a whole-room window: about as long as the air keeps its temperature to within a few tenths of a degree. On 2026-12-25 one calibration of the JBL's left speaker was played again and again for half an hour (15 seconds of 04 Garota de Ipanema from 40 s, microphone and speaker untouched):</p>
+<div class="tablewrap"><table>
+  <tr><th>Minutes after the sweep</th><th>0.2</th><th>1</th><th>5</th><th>15</th><th>30</th></tr>
+  <tr><td>Match, measured</td><td>0.940</td><td>0.866</td><td>0.667</td><td>0.606</td><td>0.828</td></tr>
+  <tr><td>Stretch of the reflections, per mille</td><td>&minus;0.18</td><td>+0.71</td><td>+2.72</td><td>+4.12</td><td>+0.93</td></tr>
+  <tr><td>Change of air temperature that would do it</td><td>+0.1 &deg;C</td><td>&minus;0.4 &deg;C</td><td>&minus;1.6 &deg;C</td><td>&minus;2.4 &deg;C</td><td>&minus;0.5 &deg;C</td></tr>
+  <tr><td>First sweep's response against the recording: as it was</td><td>0.96</td><td>0.89</td><td>0.67</td><td>0.61</td><td>0.84</td></tr>
+  <tr><td>The same, stretched</td><td>0.97</td><td>0.97</td><td>0.96</td><td>0.94</td><td>0.97</td></tr>
+</table></div>
+<ul>
+  <li><b>What changed is the speed of sound.</b> It rises by 0.17% per &deg;C. When the air cools every reflection arrives later by the same fraction of its path, and the filter is then slightly out of time with all of them, most of all in the treble. One number, the stretch, accounts for nearly all of the loss in every recording. A second sweep at the end, analysed by itself, gives +1.00 per mille, where the song just before it gave +0.93. The temperature itself was not measured.</li>
+  <li><b>It takes very little.</b> Calculated for this song: 0.3 &deg;C brings 0.97 down to 0.92, and 0.6 &deg;C to 0.84. A window of 16 periods hardly notices (0.75 throughout), nor does one of 4 (0.61), but neither comes near the pass mark.</li>
+  <li><b>The correction can be re-timed without a new sweep.</b> By calculation, the old correction gives 0.854 in the room as the closing sweep found it. Stretched by the amount read from the song it gives 0.950, and a new one from the closing sweep 0.974. <code>--chirps</code> does this; see below.</li>
+  <li><b>In any case</b> keep heating, cooling, fans and doors as they are.</li>
+</ul>
+<p>To repeat the test, use <code>--hold</code> on the <a href="#cli">command line</a>.</p>
+
+<h3 id="match-chirps">Chirps inside the song, and following the air</h3>
+<p>With <code>--calibrate room --chirps 4</code> the calibration takes place inside the passage. The song is paused, and a 2 second sweep over the band is played before, between and after its sections. Then the passage is played whole, as the test. This is done twice (<code>--passes</code>), and 5 minutes later (<code>--later</code>) the test is played twice more without any chirp.</p>
+<ul>
+  <li><b>The chirps</b> are lined up for the air and averaged into one impulse response. The stretch from one to the next shows how the air is moving, and how well they agree shows whether anything else in the room is.</li>
+  <li><b>The song itself</b> shows the stretch as well: its recording is compared with the song sent through the impulse response, stretched by various amounts. The last test is re-timed from this alone.</li>
+  <li><b>Every playing is designed for the moment it is played.</b> The stretch is carried on along the line of the last minute's readings to the middle of the coming playing. Air that turns round in between is missed.</li>
+  <li><b><code>--cancel-error</code></b> also cancels what was wrong at the playing before, moment by moment. It helps only where the error is the same every time. It is off unless asked for.</li>
+</ul>
+<p>JBL, left speaker, 2026-12-25 from 20:31, 04 Garota de Ipanema from 40 s, with <code>--cancel-error</code> in effect and three rounds of refining. The last two rows are calculated from the same recordings:</p>
+<div class="tablewrap"><table>
+  <tr><th></th><th>After pass 1</th><th>After pass 2</th><th>5 min later, as it was</th><th>Re-timed from the song</th></tr>
+  <tr><td>Match, measured</td><td>0.905</td><td>0.903</td><td>0.790</td><td>0.861</td></tr>
+  <tr><td>Air's stretch: made for / was, per mille</td><td>+0.49 / +0.62</td><td>+0.45 / +0.25</td><td>+0.45 / +1.27</td><td>+1.52 / +1.33</td></tr>
+  <tr><td>Without cancelling the error, same air</td><td>0.927</td><td>0.912</td><td>0.805</td><td>0.888</td></tr>
+  <tr><td>And one round of refining, for the air as it was</td><td>0.935</td><td>0.925</td><td>0.875</td><td>0.904</td></tr>
+</table></div>
+<ul>
+  <li><b>All four failed</b> against 0.95.</li>
+  <li><b>Reading the air works.</b> Song and chirps agreed to about 0.03 per mille, or 0.02 &deg;C, and re-timing took the match from 0.790 to 0.861.</li>
+  <li><b>Cancelling the error made it worse</b> each time. What the impulse response did not explain was hardly alike from one playing to the next (0.1 to 0.3).</li>
+  <li><b>The room's reflections would not hold still.</b> Between the chirps of one pass the direct sound differed by &minus;31 dB or less. Reflections 40 to 100 ms later differed by &minus;25 dB (1.6 to 3.2 kHz) and &minus;19 dB (3.2 to 8 kHz) in the first pass, and by &minus;14 and &minus;13 dB in the second, far above the background noise. A fault of the speaker, the link or the microphone would show in the direct sound too. Moving air or someone moving would do this; which it was is not known. No stretch describes it, and no filter designed beforehand can follow it.</li>
+  <li><b>The volume was lower than in the afternoon</b>, by about 6 dB. In the lowest octave (50 to 100 Hz) the song was only 4 dB above the noise of the room, which holds that octave to 0.8 at best, and the whole to 0.99.</li>
+</ul>
+<p><b>With the microphone at about 2.5 feet it passed.</b> Same song and speaker, the same evening from 21:24, without <code>--cancel-error</code> and with one round of refining. (At 5 feet the same settings had given 0.925 at 21:02, with the volume turned up.)</p>
+<div class="tablewrap"><table>
+  <tr><th></th><th>After pass 1</th><th>After pass 2</th><th>5 min later, as it was</th><th>Re-timed from the song</th></tr>
+  <tr><td>Match, measured</td><td>0.761, not valid</td><td>0.964</td><td>0.901</td><td>0.958</td></tr>
+  <tr><td>Air's stretch: made for / was, per mille</td><td>+0.37 / not known</td><td>+0.38 / +0.50</td><td>+0.38 / +1.24</td><td>+1.19 / +1.36</td></tr>
+</table></div>
+<ul>
+  <li><b>Closer, the reflections matter less.</b> They change from chirp to chirp as before, but the direct sound stands further above them. The chirps agreed with their average to 0.997 and 0.993, against 0.986 at 5 feet.</li>
+  <li><b>Following the air was needed even so.</b> Five minutes on, the old correction gave 0.901. The song alone put it right.</li>
+  <li><b>The first test was not valid.</b> The JBL played it 0.3% too fast, after a break in the Bluetooth link. A playing more than 0.1% off speed is now refused, and repeated in this kind of run.</li>
+  <li><b>It is a match at the microphone, 2.5 feet away.</b> It says nothing of a seat further off, where the filter's own echoes are heard as added reverberation.</li>
+</ul>
+
 <h3>What has and has not been tried</h3>
 <ul>
   <li><b>Through a real speaker, 2026-12-25.</b> A JBL PartyBox Club 120 over Bluetooth, the UMIK-1 about 5 feet (1.5 m) away, 15 seconds of 01 Rio from 40 s, whole room, one run per speaker with 14 s from sweep to song. Both passed:</li>
@@ -1459,6 +1515,7 @@
   <tr><td>Right</td><td>0.40</td><td>0.953</td><td>0.967</td><td>30%</td></tr>
 </table></div>
 <ul>
+  <li><b>Another song did not pass.</b> 04 Garota de Ipanema from 40 s reached 0.940 on the left, 14 s after its sweep. It has more of its energy above 1.6 kHz, where the match is weakest.</li>
   <li><b>The treble matches least.</b> Above 3.2 kHz it was 0.86 (left) and 0.78 (right), against 0.95 or more in nearly every octave below 1.6 kHz.</li>
   <li><b>The left run first read 0.844, a fail.</b> The timing pilot had been refused because its level moved by 6.2 dB, just over a limit meant to catch a microphone being moved. It was the speaker turning itself down with the music. The Bluetooth clock wandered by 0.8 ms in that run, and without the pilot that stayed in. The limit is now 12 dB while music plays, and the saved recording was read again. Two checks that make no use of the pilot agree: the music's own delay, second by second, went from drifting by 500 &micro;s to staying within 11 &micro;s, and the markers' timing errors went from as much as 50 &micro;s to 1.5 &micro;s.</li>
   <li><b>Runs with the JBL's own responses, simulated.</b> The responses came from its sweeps of 2026-12-25, one for the calibration and a later one for the song:</li>

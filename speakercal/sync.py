@@ -22,6 +22,7 @@ Stages
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from fractions import Fraction
 
@@ -273,7 +274,8 @@ def sinc_interp(x: np.ndarray, pos: np.ndarray, cutoff: float = 1.0, half: int =
     out = np.empty(len(pos))
     taps = np.arange(-half + 1, half + 1)
     n_x = len(x)
-    for s in range(0, len(pos), chunk):
+
+    def one(s: int) -> None:
         p = pos[s : s + chunk]
         i0 = np.floor(p).astype(np.int64)
         u = taps[None, :] - (p - i0)[:, None]
@@ -283,6 +285,14 @@ def sinc_interp(x: np.ndarray, pos: np.ndarray, cutoff: float = 1.0, half: int =
         valid = (idx >= 0) & (idx < n_x)
         vals = np.where(valid, x[np.clip(idx, 0, n_x - 1)], 0.0)
         out[s : s + chunk] = np.sum(vals * wgt, axis=1)
+
+    starts = range(0, len(pos), chunk)
+    if len(starts) > 4:  # a whole recording: the pieces do not depend on each other
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(one, starts))
+    else:
+        for s in starts:
+            one(s)
     return out
 
 

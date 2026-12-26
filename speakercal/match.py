@@ -56,6 +56,11 @@ MAX_LAG_S = 0.05  # the copy is looked for this far either side of where the mar
 NOTCH_HZ = 900.0  # the music is taken out this far either side of the timing pilot
 MAX_PEAK_DBFS = -1.0
 WINDOW_S = 0.5  # the match over time is worked out in pieces this long
+# A speaker whose clock is this far off was not playing at its own speed. A Bluetooth speaker does
+# this while it makes up for a break in the link: on 2026-12-25 the JBL ran 3000 ppm fast through a
+# whole song (50 to 230 is usual for it). The sound is then squeezed against the room's reflections,
+# which no correction made at the normal speed can fit.
+MAX_RATE_PPM = 1000.0
 CORRECTED, PLAIN = "corrected", "uncorrected"
 
 
@@ -105,6 +110,7 @@ class Passage:
     t: np.ndarray = field(default_factory=lambda: np.zeros(0))  # the match over time
     r: np.ndarray = field(default_factory=lambda: np.zeros(0))
     octaves: list = field(default_factory=list)  # (low Hz, high Hz, match in it, its share of the source's power)
+    gain: float = 1.0  # how much louder the recording was than the source, before it was made equally loud
 
     @property
     def difference(self) -> np.ndarray:
@@ -138,7 +144,8 @@ def compare(x: np.ndarray, y: np.ndarray, fs: int, band: tuple[float, float], st
     r = float(np.sum(xb * yb)) / np.sqrt(px * py)
     sign = -1.0 if r < 0 else 1.0
     yb = yb * sign * np.sqrt(px / py)
-    out = Passage(name, xb, yb, WaveformMatch(min(abs(r), 1.0), (lag - start) / fs, r < 0))
+    out = Passage(name, xb, yb, WaveformMatch(min(abs(r), 1.0), (lag - start) / fs, r < 0),
+                  gain=float(np.sqrt(py / px)))
 
     w = int(round(WINDOW_S * fs))
     m = n // w
@@ -241,7 +248,10 @@ class MatchReport:
 
     def timing_text(self) -> tuple[str, str]:
         """One line on the timing of the recording, and how to take it: good, warn, bad or dim."""
-        p = self.pilot
+        p, off = self.pilot, self.clock.drift_ppm
+        if abs(off) > MAX_RATE_PPM:
+            return (f"the speaker played {abs(off) / 1e4:.2f} % too {'fast' if off < 0 else 'slow'}, as after a break in a "
+                    "Bluetooth link: repeat the run"), "bad"
         if p is None:
             return "not watched (no pilot)", "dim"
         if not p.found:
@@ -313,44 +323,52 @@ def analyze_match(played: np.ndarray, source: np.ndarray, fs: int, spec: MatchSp
 Player = Callable[[np.ndarray], "tuple[np.ndarray, int, dict]"]  # samples in; recording, its rate, and the run's info out
 
 
-def run_match(play: Player, source: np.ndarray, fs: int, spec: MatchSpec, sweep: SweepSpec | None = None,
-              max_boost_db: float = 6.0, plain: bool = True, folder: Path | None = None, about: dict | None = None,
-              say: Callable[[str], None] = lambda _text: None) -> MatchReport:
-    """Play the passage and compare. With `spec.periods` set, measure and correct first, in the same run.
+@dataclass
+class Calibration:
+    """What one sweep gave: the correction designed from it, and the impulse response it was designed on."""
 
-    `play` plays samples and returns the recording; `folder` is where the
-    recordings are kept. A sweep that cannot be used because the timing
-    slipped while it played is repeated once.
-    """
-    corr, ir, extra = None, None, dict(about or {})
-    if spec.periods is not None:
-        rep: SweepReport | None = None
-        sweep = sweep or SweepSpec(pilot_hz=spec.pilot_hz, pilot_dbfs=spec.pilot_dbfs, lead_in_s=spec.lead_in_s)
-        stimulus = build_sweep_schedule(fs, sweep)
-        for attempt in (1, 2):
-            say(f"Measuring: sweep of {sweep.dur:.0f} s ..." if attempt == 1 else "The sweep could not be used: playing it again ...")
-            rec, fs_rec, info = play(stimulus.samples)
-            ended = time.monotonic()
-            kept = save_sweep_capture(folder, sweep, fs, rec, fs_rec, {}, info) if folder is not None else None
-            say("Designing the correction ...")
-            try:
-                rep = analyze_sweep(stimulus, sweep, rec, fs_rec, info, band=spec.band)
-                break
-            except ValueError as err:
-                if attempt == 2:
-                    raise ValueError(f"the sweep before the song could not be used: {err}") from err
-        corr = design_timing_correction(rep.ir_full, rep.i0, rep.fs, spec.periods, spec.band, max_boost_db=max_boost_db,
-                                        source=kept.name if kept else "", label=info.get("channel", ""), mic=mic_title(info))
-        ir = cut_out(rep.ir_full, rep.i0, rep.fs)
-        extra.update(sweep_match=rep.match.correlation, sweep_capture=kept.name if kept else "",
-                     sweep_timing=rep.timing_text()[0], filter_peak_db=corr.peak_gain_db)
-    played, spec = lay_out(source, fs, spec, corr, plain)
+    correction: Correction
+    ir: np.ndarray
+    ended: float  # time.monotonic() when its recording ended
+    about: dict
+
+
+def calibrate(play: Player, fs: int, spec: MatchSpec, sweep: SweepSpec | None = None, max_boost_db: float = 6.0,
+              folder: Path | None = None, say: Callable[[str], None] = lambda _text: None) -> Calibration:
+    """Play a sweep and design the correction from it. A sweep the timing slipped in is repeated once."""
+    sweep = sweep or SweepSpec(pilot_hz=spec.pilot_hz, pilot_dbfs=spec.pilot_dbfs, lead_in_s=spec.lead_in_s)
+    stimulus = build_sweep_schedule(fs, sweep)
+    for attempt in (1, 2):
+        say(f"Measuring: sweep of {sweep.dur:.0f} s ..." if attempt == 1 else "The sweep could not be used: playing it again ...")
+        rec, fs_rec, info = play(stimulus.samples)
+        ended = time.monotonic()
+        kept = save_sweep_capture(folder, sweep, fs, rec, fs_rec, {}, info) if folder is not None else None
+        say("Designing the correction ...")
+        try:
+            rep: SweepReport = analyze_sweep(stimulus, sweep, rec, fs_rec, info, band=spec.band)
+            break
+        except ValueError as err:
+            if attempt == 2:
+                raise ValueError(f"the sweep before the song could not be used: {err}") from err
+    corr = design_timing_correction(rep.ir_full, rep.i0, rep.fs, spec.periods, spec.band, max_boost_db=max_boost_db,
+                                    source=kept.name if kept else "", label=info.get("channel", ""), mic=mic_title(info))
+    return Calibration(corr, cut_out(rep.ir_full, rep.i0, rep.fs), ended, {
+        "sweep_match": rep.match.correlation, "sweep_capture": kept.name if kept else "",
+        "sweep_timing": rep.timing_text()[0], "filter_peak_db": corr.peak_gain_db})
+
+
+def play_and_compare(play: Player, source: np.ndarray, fs: int, spec: MatchSpec, cal: Calibration | None = None,
+                     plain: bool = True, folder: Path | None = None, about: dict | None = None,
+                     say: Callable[[str], None] = lambda _text: None) -> MatchReport:
+    """Play the passage, through the calibration's correction if there is one, and compare the recording with it."""
+    played, spec = lay_out(source, fs, spec, cal.correction if cal else None, plain)
     sched = build_match_schedule(played, fs, spec)
-    if corr is not None:
-        extra["sweep_to_song_s"] = time.monotonic() - ended + spec.lead_in_s
-    say("Playing the passage" + (" corrected" + (", then as it is" if plain else "") if corr else "") + " ...")
+    extra = dict(about or {})
+    if cal is not None:
+        extra.update(cal.about, sweep_to_song_s=time.monotonic() - cal.ended + spec.lead_in_s)
+    say("Playing the passage" + (" corrected" + (", then as it is" if plain else "") if cal else "") + " ...")
     rec, fs_rec, info = play(sched.samples)
-    info = {**info, **extra}
+    info, ir = {**info, **extra}, cal.ir if cal else None
     say("Comparing ...")
     kept = save_match_capture(folder, played, source, fs, spec, rec, fs_rec, info, ir) if folder is not None else None
     try:
@@ -359,6 +377,69 @@ def run_match(play: Player, source: np.ndarray, fs: int, spec: MatchSpec, sweep:
         raise ValueError(f"{err}" + (f". The recording is kept in {kept.name}" if kept else "")) from err
     if kept is not None:
         out.info["saved_to"] = str(kept)
+    return out
+
+
+def run_match(play: Player, source: np.ndarray, fs: int, spec: MatchSpec, sweep: SweepSpec | None = None,
+              max_boost_db: float = 6.0, plain: bool = True, folder: Path | None = None, about: dict | None = None,
+              say: Callable[[str], None] = lambda _text: None) -> MatchReport:
+    """Play the passage and compare. With `spec.periods` set, measure and correct first, in the same run.
+
+    `play` plays samples and returns the recording; `folder` is where the
+    recordings are kept.
+    """
+    cal = calibrate(play, fs, spec, sweep, max_boost_db, folder, say) if spec.periods is not None else None
+    return play_and_compare(play, source, fs, spec, cal, plain, folder, about, say)
+
+
+@dataclass
+class HoldReport:
+    """One calibration played again and again: how its match held."""
+
+    points: list  # (minutes from the sweep to the passage, MatchReport, or the reason there is none)
+    cal: Calibration
+    after: Calibration | None = None  # a second sweep, after the last passage
+    old_after: float = float("nan")  # by that sweep: the match the old correction should give now
+    new_after: float = float("nan")  # and the match a new one should give
+
+
+def predicted_match(source: np.ndarray, fs: int, spec: MatchSpec, corr: Correction, ir: np.ndarray) -> float:
+    """The match the passage should give through a correction and a measured impulse response, by calculation."""
+    played, spec = lay_out(source, fs, spec, corr, plain=False)
+    heard = fftconvolve(played, ir)[int(round(PRE_S * fs)) :]
+    pad = int(0.3 * fs)
+    heard = np.concatenate([np.zeros(pad), heard, np.zeros(pad)])[spec.layout[0][2] :][: len(source) + 2 * pad]
+    return compare(source, heard, fs, spec.band, pad).match.correlation
+
+
+def run_hold(play: Player, source: np.ndarray, fs: int, spec: MatchSpec, minutes, sweep: SweepSpec | None = None,
+             max_boost_db: float = 6.0, folder: Path | None = None, about: dict | None = None,
+             say: Callable[[str], None] = lambda _text: None, on_point: Callable = lambda _age, _rep: None,
+             wait: Callable[[float], None] = time.sleep) -> HoldReport:
+    """Calibrate once, play the corrected passage straight away and again after each of `minutes`, then sweep again.
+
+    A passage that cannot be read is noted and the run goes on. The sweep at
+    the end tells whether it was the room and the speaker that changed.
+    """
+    if spec.periods is None:
+        raise ValueError("a hold test needs a calibration: choose a timing window")
+    cal = calibrate(play, fs, spec, sweep, max_boost_db, folder, say)
+    out = HoldReport([], cal)
+    for m in (0.0, *sorted(minutes)):
+        left = cal.ended + 60.0 * m - spec.lead_in_s - time.monotonic()
+        if left > 0:
+            say(f"Waiting until {m:g} min after the sweep ...")
+            wait(left)
+        age = (time.monotonic() - cal.ended + spec.lead_in_s) / 60.0
+        try:
+            rep = play_and_compare(play, source, fs, spec, cal, False, folder, {**(about or {}), "hold_min": m}, say)
+        except Exception as err:  # a lost link or a noise costs this one point, not the half hour
+            rep = f"{type(err).__name__}: {err}"
+        out.points.append((age, rep))
+        on_point(age, rep)
+    out.after = calibrate(play, fs, spec, sweep, max_boost_db, folder, say)
+    out.old_after = predicted_match(source, fs, spec, cal.correction, out.after.ir)
+    out.new_after = predicted_match(source, fs, spec, out.after.correction, out.after.ir)
     return out
 
 
