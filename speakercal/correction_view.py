@@ -14,6 +14,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from .correct import Correction, list_corrections
+from .graph_bar import GraphBar
 from .ui_common import BG, CH1, CH2, DIM, GOOD, RES, WARN, set_log_freq_ticks
 
 COLOURS = (WARN, CH2, GOOD, RES, CH1, "#ffffff", "#b48cff", "#ff8a5c")
@@ -125,6 +126,9 @@ class CorrectionViewer(QtWidgets.QDialog):
         self.cursor.setVisible(False)
         p.addItem(self.cursor)
         right.addWidget(self.plot, 1)
+        self.graphs = GraphBar(lambda: "Corrections")
+        self.graphs.add(self.plot)
+        right.addWidget(self.graphs)
         self.readout = QtWidgets.QLabel("Move the pointer over the plot to read the gain at a frequency.")
         self.readout.setObjectName("value")
         self.readout.setTextFormat(QtCore.Qt.RichText)
@@ -183,14 +187,15 @@ class CorrectionViewer(QtWidgets.QDialog):
         for e in shown:
             c = e["correction"]
             sel = (c.f >= F_LO) & (c.f <= F_HI)
-            self.curves.append(p.plot(c.f[sel], c.gain_db[sel], pen=pg.mkPen(e["colour"], width=2)))
+            self.curves.append(p.plot(c.f[sel], c.gain_db[sel], pen=pg.mkPen(e["colour"], width=2), name=c.label or c.name))
             lo, hi = min(lo, float(np.min(c.gain_db[sel]))), max(hi, float(np.max(c.gain_db[sel])))
             if self.chk_before.isChecked():
                 # Only where the correction acts (the band and its fade-out), so that the steep
                 # fall of the response outside it does not take over the scale.
                 inb = sel & (c.f >= c.band[0] / 2**0.5) & (c.f <= c.band[1] * 2**0.5)
                 dev = c.before_db[inb] - c.target_db - (0.0 if c.shape_db is None else c.shape_db[inb])
-                self.curves.append(p.plot(c.f[inb], dev, pen=pg.mkPen(e["colour"], width=1, style=QtCore.Qt.DashLine)))
+                self.curves.append(p.plot(c.f[inb], dev, pen=pg.mkPen(e["colour"], width=1, style=QtCore.Qt.DashLine),
+                                          name=f"{c.label or c.name}, before"))
                 lo, hi = min(lo, float(np.min(dev))), max(hi, float(np.max(dev)))
         first = shown[0]["correction"] if shown else None
         limits = self.chk_limits.isChecked() and first is not None
@@ -203,6 +208,7 @@ class CorrectionViewer(QtWidgets.QDialog):
             hi = max(hi, first.max_boost_db)
         margin = max(1.0, 0.08 * (hi - lo))
         p.setYRange(lo - margin, hi + margin, padding=0)
+        self.graphs.fresh()
         self._describe()
 
     def _describe(self):

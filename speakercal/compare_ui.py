@@ -7,11 +7,11 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .compare import Trace, difference, export_for_rew, level_in, load_trace, trace_of
+from .compare import SMOOTHING, Trace, difference, export_for_rew, level_in, load_trace, trace_of
 from .correction_view import COLOURS, fmt_freq
+from .graph_bar import GraphBar, value_at
 from .ui_common import BAD, CAPTURE_DIR, DIM, GOOD, JobRunner, freq_plot
 
-SMOOTHING = (("1/3 octave", 3), ("1/6 octave", 6), ("1/12 octave", 12), ("1/24 octave", 24), ("none", 0))
 
 
 class CompareWindow(QtWidgets.QDialog, JobRunner):
@@ -81,6 +81,10 @@ class CompareWindow(QtWidgets.QDialog, JobRunner):
         self.diff.addItem(pg.InfiniteLine(pos=0.0, angle=0, pen=pg.mkPen("#d6dde4", width=1)))
         right.addWidget(self.plot, 3)
         right.addWidget(self.diff, 2)
+        self.graphs = GraphBar(lambda: f"{self.cb_smooth.currentText()} smoothing" if self.cb_smooth.currentIndex() < len(SMOOTHING) - 1 else "not smoothed")
+        self.graphs.add(self.plot, "Level", share="compare")
+        self.graphs.add(self.diff, "Difference", share="compare")
+        right.addWidget(self.graphs)
         self.readout = QtWidgets.QLabel("Move the pointer over a plot to read the levels.")
         self.readout.setTextFormat(QtCore.Qt.RichText)
         self.readout.setWordWrap(True)
@@ -187,14 +191,14 @@ class CompareWindow(QtWidgets.QDialog, JobRunner):
                 g, db = t.curve(fraction)
                 db = db - (level_in(g, db, band) if align or base is None else base)
                 pen = pg.mkPen(colour, width=3 if t is ref else 1.5)
-                self.curves.append((self.plot, self.plot.plot(g, db, pen=pen, connect="finite")))
+                self.curves.append((self.plot, self.plot.plot(g, db, pen=pen, connect="finite", name=t.name)))
                 inb = (g >= band[0]) & (g <= band[1]) & np.isfinite(db)
                 if np.any(inb):
                     lo, hi = min(lo, float(np.min(db[inb]))), max(hi, float(np.max(db[inb])))
                 d = np.zeros_like(db)
                 if t is not ref and ref is not None:
                     g, d, rms = difference(t, ref, band, fraction, align)
-                    self.curves.append((self.diff, self.diff.plot(g, d, pen=pg.mkPen(colour, width=1.5), connect="finite")))
+                    self.curves.append((self.diff, self.diff.plot(g, d, pen=pg.mkPen(colour, width=1.5), connect="finite", name=t.name)))
                     v = np.abs(d[inb & np.isfinite(d)])
                     dhi = max(dhi, float(np.max(v)) if len(v) else 0.0)
                     text += f"\n{rms:.2f} dB rms from the reference"
@@ -204,6 +208,7 @@ class CompareWindow(QtWidgets.QDialog, JobRunner):
         if hi > lo:
             self.plot.setYRange(lo - 3, hi + 3, padding=0)
         self.diff.setYRange(-1.1 * dhi, 1.1 * dhi, padding=0)
+        self.graphs.fresh()
 
     def _moved(self, w, pos):
         if not w.sceneBoundingRect().contains(pos):
@@ -215,10 +220,10 @@ class CompareWindow(QtWidgets.QDialog, JobRunner):
     def read_at(self, hz: float):
         parts = []
         for t, colour, g, db, d in self.shown:
-            i = int(np.argmin(np.abs(np.log(g / hz))))
-            if np.isfinite(db[i]):
-                parts.append(f"<span style='color:{colour}'>{t.name}: {db[i]:+.1f} dB"
-                             + ("" if t is self.current() else f" ({d[i]:+.1f})") + "</span>")
+            level = value_at(g, db, hz, log=True)
+            if np.isfinite(level):
+                parts.append(f"<span style='color:{colour}'>{t.name}: {level:+.1f} dB"
+                             + ("" if t is self.current() else f" ({value_at(g, d, hz, log=True):+.1f})") + "</span>")
         self.readout.setText(f"{fmt_freq(hz)} &nbsp; " + (" &nbsp; ".join(parts) or f"<span style='color:{DIM}'>nothing measured here</span>"))
 
     def closeEvent(self, event):

@@ -11,6 +11,7 @@ from .compare import trace_of
 from .correction_view import fmt_freq
 from .decay import Decay, of_sweep
 from .sweep import load_sweep_capture
+from .graph_bar import GraphBar
 from .ui_common import BAD, BG, CAPTURE_DIR, CH2, DIM, GOOD, JobRunner, WARN, freq_plot
 
 ONE, TWO = CH2, WARN
@@ -59,6 +60,10 @@ class DecayWindow(QtWidgets.QDialog, JobRunner):
                                                 f" &nbsp;<span style='color:{TWO}'>compared with</span> &nbsp;<span style='color:{DIM}'>dashed: early decay</span>")
         self.curves: list = []
         lay.addWidget(self.plot, 2)
+        self.graphs = GraphBar(lambda: ", ".join(d.name for d in self.traces))
+        self.graphs.add(self.plot, "Decay time", y="s", digits=2)
+        self.graphs.add(self.p_map, "Map", y="ms", view=self.map, traces=False)
+        lay.addWidget(self.graphs)
         self.note = QtWidgets.QLabel("")
         self.note.setWordWrap(True)
         self.note.setTextFormat(QtCore.Qt.RichText)
@@ -113,10 +118,10 @@ class DecayWindow(QtWidgets.QDialog, JobRunner):
         for c in self.curves:
             self.plot.removeItem(c)
         self.curves, top = [], 0.3
-        for d, colour in zip(self.traces, (ONE, TWO)):
+        for d, colour, name in zip(self.traces, (ONE, TWO), ("this sweep", "compared with")):
             self.curves.append(self.plot.plot(d.f, d.t20, pen=pg.mkPen(colour, width=2), symbol="o", symbolSize=6, symbolBrush=colour,
-                                              symbolPen=None, connect="finite"))
-            self.curves.append(self.plot.plot(d.f, d.edt, pen=pg.mkPen(colour, width=1, style=QtCore.Qt.DashLine), connect="finite"))
+                                              symbolPen=None, connect="finite", name=f"{name}, T20"))
+            self.curves.append(self.plot.plot(d.f, d.edt, pen=pg.mkPen(colour, width=1, style=QtCore.Qt.DashLine), connect="finite", name=f"{name}, early decay"))
             v = np.concatenate([d.t20, d.edt])
             v = v[np.isfinite(v)]
             top = max(top, float(np.max(v)) if len(v) else 0.0)
@@ -148,6 +153,7 @@ class DecayWindow(QtWidgets.QDialog, JobRunner):
         self.p_map.setXRange(x[0] - dx / 2, x[-1] + dx / 2, padding=0)
         self.p_map.setYRange(t[0], t[-1], padding=0)
         self.shown = (d, db)
+        self.graphs.fresh()
 
     def _moved(self, pos):
         if not self.traces or not self.p_map.sceneBoundingRect().contains(pos):

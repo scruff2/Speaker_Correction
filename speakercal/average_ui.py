@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtWidgets
 from .average import Average
 from .correct import smoothed_response_db
 from .correction_view import COLOURS, F_HI, F_LO
+from .graph_bar import GraphBar
 from .ui_common import BG, CH2, DIM, WARN, set_log_freq_ticks
 
 SPOT_COLOURS = [c for c in COLOURS if c not in (WARN, "#ffffff")]
@@ -51,15 +52,19 @@ class AverageDialog(QtWidgets.QDialog):
         after = smoothed_response_db(avg.f, avg.h, c.fraction, applied=c)[1]
         after = after - np.mean(after[inb])
         for k, s in enumerate(avg.spots):
-            p.plot(g[sel], s.db[sel], pen=pg.mkPen(SPOT_COLOURS[k % len(SPOT_COLOURS)], width=1))
-        p.plot(g[sel], mean[sel], pen=pg.mkPen("#ffffff", width=3))
-        p.plot(g[inb], after[inb], pen=pg.mkPen(CH2, width=2, style=QtCore.Qt.DashLine))
-        p.plot(g[sel], c.gain_db[sel], pen=pg.mkPen(WARN, width=2))
+            p.plot(g[sel], s.db[sel], pen=pg.mkPen(SPOT_COLOURS[k % len(SPOT_COLOURS)], width=1), name=f"spot {k + 1}")
+        p.plot(g[sel], mean[sel], pen=pg.mkPen("#ffffff", width=3), name="average")
+        p.plot(g[inb], after[inb], pen=pg.mkPen(CH2, width=2, style=QtCore.Qt.DashLine), name="average, corrected")
+        p.plot(g[sel], c.gain_db[sel], pen=pg.mkPen(WARN, width=2), name="correction gain")
         lows = [float(np.min(s.db[inb])) for s in avg.spots] + [float(np.min(c.gain_db))]
         highs = [float(np.max(s.db[inb])) for s in avg.spots] + [float(np.max(c.gain_db))]
         p.setYRange(min(lows) - 2, max(highs) + 2, padding=0)
         p.setXRange(np.log10(F_LO), np.log10(F_HI), padding=0)
         lay.addWidget(self.plot, 1)
+        self.graphs = GraphBar(self.windowTitle)
+        self.graphs.add(self.plot)
+        self.graphs.fresh()
+        lay.addWidget(self.graphs)
 
         rows = [(s.name.removeprefix("sweep_"), f"{s.level_db - avg.spots[0].level_db:+.1f} dB", s.before, s.after, s.fair) for s in avg.spots]
         rows.append(("Mean of the spots", "", avg.before, avg.after, avg.fair))

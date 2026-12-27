@@ -1,5 +1,6 @@
 """Every mode of the front panel shows a result, and an old or foreign capture is refused with a message."""
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -44,6 +45,19 @@ def test_sweep_mode_shows_a_sweep_and_designs_from_it(win, tmp_path, monkeypatch
     assert win.sweep.meas["h2"].text() not in ("", "-")
     win.sweep.sp_gate.setValue(3.0)  # a new gate is drawn without the recording being analysed again
     assert win.sweep.meas["gate"].text().startswith("3.0")
+    # The bar under the graphs: other smoothing draws another curve, and leaves the zoom as it is.
+    bar, response = win.sweep.graphs, win.sweep.graphs.of(win.sweep.p_h)
+    fine = win.sweep.c_room.getOriginalDataset()[1].copy()
+    assert bar.active is response and [n for n, *_ in response.readings()][:2] == ["with room", "speaker alone"]
+    response.set_limits(100.0, 1000.0, -20.0, 10.0)
+    bar.cb_smooth.setCurrentIndex(0)
+    bar.cb_smooth.activated.emit(0)
+    coarse = win.sweep.c_room.getOriginalDataset()[1]
+    assert np.std(np.diff(coarse)) < 0.8 * np.std(np.diff(fine)) and abs(np.mean(coarse) - np.mean(fine)) < 1.0
+    assert np.allclose(response.limits(), (100.0, 1000.0, -20.0, 10.0)) and bar.about() == Path(path).stem
+    bar.cb_smooth.setCurrentIndex(2)
+    bar.cb_smooth.activated.emit(2)
+    assert np.array_equal(win.sweep.c_room.getOriginalDataset()[1], fine)
     win.sweep.design_from_sweep()
     assert win.music.correction is not None and len(list((tmp_path / "corrections").glob("correction_*.npz"))) == 1
     # Several sweeps, averaged on the worker thread: nothing is saved until the result is accepted.
@@ -95,3 +109,21 @@ def test_the_other_two_modes_show_a_result(win):
     win.set_mode(1)
     win.music.on_report(analyze_music(ms, rec, FS, {"source": "simulation"}))
     assert win.music.report is not None
+
+
+def test_the_graph_put_in_place_of_another_is_the_one_offered(win):
+    m = win.music
+    names = lambda: [m.graphs.cb_graph.itemText(k) for k in range(m.graphs.cb_graph.count())]  # noqa: E731
+    assert "Coherence" in names() and "Residual vs model length" not in names()
+    m.graphs.choose(m.graphs.of(m.p_coh))
+    m._show_lower_plot(1)
+    assert "Coherence" not in names() and "Residual vs model length" in names() and m.graphs.active.on_screen()
+    m._show_lower_plot(0)
+    assert "Coherence" in names()
+
+
+def test_the_trace_cursors_are_the_ones_of_the_readouts(win):
+    g = win.graphs.of(win.p_wave)
+    g.put(0, 1.0)
+    g.put(1, 1.5)
+    assert win.cur_a.value() == 1.0 and win.meas["inv"].text().startswith("2.0")

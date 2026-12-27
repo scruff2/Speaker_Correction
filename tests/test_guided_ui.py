@@ -66,6 +66,11 @@ def test_results_are_shown_kept_and_taken_up_again(pair, tmp_path, monkeypatch):
     w.btn_run.click()
     finish(w)
     assert "a &lt;remark&gt;" in w.lbl_found.text() and w.plot.isVisibleTo(w) and "Do it again" in w.btn_run.text()
+    w.graphs.active.set_cursors(True)
+    w.graphs.active.put(0, 100.0)
+    w.refresh()  # drawn again: the cursors stay where they are
+    assert w.graphs.active.on and abs(w.graphs.active.positions()[0] - 100.0) < 1e-6
+    assert [(n, a) for n, _, a, _ in w.graphs.active.readings()] == [("Left", 0.0), ("Right", 0.0)]
     path = w.make_report(show=False)
     assert path.exists() and "The room" in path.read_text(encoding="utf-8")
 

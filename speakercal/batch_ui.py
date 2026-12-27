@@ -20,6 +20,7 @@ from .batch import (Job, correct_songs, describe_format, find_songs, is_correcte
 from .apo import RATES, device_pattern, export_apo, headroom_db, safe_name
 from .correct import Correction, list_corrections
 from .correction_view import fmt_freq, same_correction
+from .graph_bar import GraphBar
 from .ui_common import BAD, BG, CH1, CH2, DIM, GOOD, WARN, set_log_freq_ticks
 
 F_LO, F_HI = 20.0, 20000.0
@@ -128,14 +129,15 @@ class CorrectSongsDialog(QtWidgets.QDialog):
         for name in ("left", "bottom"):
             p.getAxis(name).enableAutoSIPrefix(False)
         p.setXRange(np.log10(F_LO), np.log10(F_HI), padding=0)
-        p.setMouseEnabled(x=False, y=False)
-        p.hideButtons()
         p.addItem(pg.InfiniteLine(pos=0.0, angle=0, pen=pg.mkPen("#d6dde4", width=1)))
         self.cursor = pg.InfiniteLine(angle=90, pen=pg.mkPen("#ffffff", style=QtCore.Qt.DashLine))
         self.cursor.setVisible(False)
         p.addItem(self.cursor)
         self.plot.setMinimumHeight(170)
         right.addWidget(self.plot, 1)
+        self.graphs = GraphBar(lambda: "Corrections chosen")
+        self.graphs.add(self.plot)
+        right.addWidget(self.graphs)
         self.readout = QtWidgets.QLabel("")
         self.readout.setObjectName("value")
         self.readout.setTextFormat(QtCore.Qt.RichText)
@@ -303,15 +305,17 @@ class CorrectSongsDialog(QtWidgets.QDialog):
             p.removeItem(c)
         self.curves = []
         lo, hi = -3.0, 3.0
-        for side, colour in (("Right", CH2), ("Left", CH1)):  # left drawn last, on top
+        for side, colour in (("Left", CH1), ("Right", CH2)):
             c = self.chosen(side)
             if c is None:
                 continue
             sel = (c.f >= F_LO) & (c.f <= F_HI)
-            self.curves.append(p.plot(c.f[sel], c.gain_db[sel], pen=pg.mkPen(colour, width=2)))
+            self.curves.append(p.plot(c.f[sel], c.gain_db[sel], pen=pg.mkPen(colour, width=2), name=side))
+            self.curves[-1].setZValue(1 if side == "Left" else 0)
             lo, hi = min(lo, float(np.min(c.gain_db[sel]))), max(hi, float(np.max(c.gain_db[sel])))
         margin = max(1.0, 0.08 * (hi - lo))
         p.setYRange(lo - margin, hi + margin, padding=0)
+        self.graphs.fresh()
         text, colour = self.pair_note()
         self.lbl_pair.setText(text)
         self.lbl_pair.setStyleSheet(f"color: {colour};")

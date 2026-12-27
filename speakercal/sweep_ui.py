@@ -20,8 +20,10 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
+from .compare import SMOOTHING, trace_of
 from .correct import design_correction, smoothed_response_db
 from .dips import of_sweep
+from .graph_bar import GraphBar, page
 from .mic_cal import mic_title
 from .spl import SplScale
 from .sweep import (
@@ -32,6 +34,7 @@ from .target import MAX_SLOPE, Target
 from .ui_common import BAD, CAPTURE_DIR, CH1, CH2, DIM, GOOD, RES, WARN, mic_readout, set_log_freq_ticks
 
 CORRECTION_DIR = CAPTURE_DIR.parent / "corrections"
+DRAWN_FRACTION = 12  # the report's own room curve is smoothed over 1/12 octave
 
 
 def pct(db: float) -> str:
@@ -205,22 +208,22 @@ class SweepPanel:
         self.p_etc = plot(0, 0, "time after the direct sound (ms)", "level (dB)")
         self.p_etc.setTitle(f"<span style='color:#d6dde4'>Impulse response envelope</span> &nbsp;"
                             f"<span style='color:{CH1}'>gate</span>", size="9pt")
-        self.c_etc = self.p_etc.plot(pen=pg.mkPen(CH2, width=1))
+        self.c_etc = self.p_etc.plot(pen=pg.mkPen(CH2, width=1), name="envelope")
         self.g_etc = gate_region()
         self.p_etc.addItem(self.g_etc)
         self.p_etc.setYRange(-80, 5, padding=0)
 
         self.p_ir = plot(0, 1, "time after the direct sound (ms)", "amplitude")
         self.p_ir.setTitle("Impulse response, first 20 ms", color="#d6dde4", size="10pt")
-        self.c_ir = self.p_ir.plot(pen=pg.mkPen(CH2, width=1))
+        self.c_ir = self.p_ir.plot(pen=pg.mkPen(CH2, width=1), name="impulse response")
         self.g_ir = gate_region()
         self.p_ir.addItem(self.g_ir)
 
         self.p_h = plot(1, 0, "frequency (Hz)", "level (dB)", logx=True)
-        self.c_room = self.p_h.plot(pen=pg.mkPen(CH2, width=1), connect="finite")
-        self.c_gated = self.p_h.plot(pen=pg.mkPen(CH1, width=2), connect="finite")
-        self.c_gain = self.p_h.plot(pen=pg.mkPen(WARN, width=2))
-        self.c_target = self.p_h.plot(pen=pg.mkPen("#ffffff", width=1, style=QtCore.Qt.DashLine))
+        self.c_room = self.p_h.plot(pen=pg.mkPen(CH2, width=1), connect="finite", name="with room")
+        self.c_gated = self.p_h.plot(pen=pg.mkPen(CH1, width=2), connect="finite", name="speaker alone")
+        self.c_gain = self.p_h.plot(pen=pg.mkPen(WARN, width=2), name="correction gain")
+        self.c_target = self.p_h.plot(pen=pg.mkPen("#ffffff", width=1, style=QtCore.Qt.DashLine), name="target")
         self.dip_marks = pg.ScatterPlotItem(symbol="t", size=11, pen=pg.mkPen(None), brush=pg.mkBrush(RES), hoverable=True,
                                             tip=lambda x, y, data: f"{10 ** x:.0f} Hz: {data}")
         self.p_h.addItem(self.dip_marks)
@@ -234,11 +237,17 @@ class SweepPanel:
             f"<span style='color:#d6dde4'>Distortion:</span> <span style='color:{CH2}'>2nd</span> &nbsp;"
             f"<span style='color:{RES}'>3rd</span> &nbsp;<span style='color:#ffffff'>total</span> &nbsp;"
             f"<span style='color:{DIM}'>noise</span>", size="9pt")
-        self.c_noise = self.p_hd.plot(pen=pg.mkPen(DIM, width=1, style=QtCore.Qt.DashLine), connect="finite")
-        self.c_thd = self.p_hd.plot(pen=pg.mkPen("#ffffff", width=1), connect="finite")
-        self.c_h3 = self.p_hd.plot(pen=pg.mkPen(RES, width=1), connect="finite")
-        self.c_h2 = self.p_hd.plot(pen=pg.mkPen(CH2, width=2), connect="finite")
+        self.c_noise = self.p_hd.plot(pen=pg.mkPen(DIM, width=1, style=QtCore.Qt.DashLine), connect="finite", name="noise")
+        self.c_thd = self.p_hd.plot(pen=pg.mkPen("#ffffff", width=1), connect="finite", name="total")
+        self.c_h3 = self.p_hd.plot(pen=pg.mkPen(RES, width=1), connect="finite", name="3rd")
+        self.c_h2 = self.p_hd.plot(pen=pg.mkPen(CH2, width=2), connect="finite", name="2nd")
         self._response_title(False)
+        self.graphs = GraphBar(self._about)
+        self.graphs.add(self.p_h, "Response", view=glw, smooth=(SMOOTHING, DRAWN_FRACTION, lambda _: self._draw_response()))
+        self.graphs.add(self.p_hd, "Distortion", view=glw)
+        self.graphs.add(self.p_etc, "Envelope", x="ms", view=glw)
+        self.graphs.add(self.p_ir, "Impulse response", x="ms", y="", digits=4, view=glw)
+        self.page = page(glw, self.graphs)
         return glw
 
     def _build_measurements(self) -> QtWidgets.QWidget:
@@ -490,6 +499,14 @@ class SweepPanel:
             parts.append(f"<span style='color:{RES}'>dips left alone</span>")
         self.p_h.setTitle(" &nbsp;".join(parts), size="9pt")
 
+    def _about(self) -> str:
+        """What is on screen, for a picture's caption."""
+        if self.report is None:
+            return ""
+        info = self.report.info
+        saved = info.get("saved_to") or info.get("loaded_from")
+        return ", ".join(v for v in (Path(saved).stem if saved else info.get("source", ""), info.get("channel", "")) if v)
+
     def _gate_changed(self, value: float):
         rep = self.report
         if rep is None:
@@ -513,11 +530,13 @@ class SweepPanel:
         rep = self.report
         if rep is None:
             return
-        show = np.isfinite(rep.room_db)
+        fraction = self.graphs.of(self.p_h).smoothing
+        room_db = rep.room_db if fraction == DRAWN_FRACTION else np.where(np.isfinite(rep.room_db), trace_of(rep).curve(fraction)[1], np.nan)
+        show = np.isfinite(room_db)
         # Both curves are drawn relative to the band's mean level, so 0 dB is "average in band".
         inb = show & (rep.grid >= rep.band[0]) & (rep.grid <= rep.band[1])
-        ref = float(np.mean(rep.room_db[inb])) if np.any(inb) else 0.0
-        self.c_room.setData(rep.grid[show], rep.room_db[show] - ref)
+        ref = float(np.mean(room_db[inb])) if np.any(inb) else 0.0
+        self.c_room.setData(rep.grid[show], room_db[show] - ref)
         g_ok = np.isfinite(rep.gated_db)
         g_in = g_ok & (rep.grid >= rep.band[0]) & (rep.grid <= rep.band[1])
         g_ref = float(np.mean(rep.gated_db[g_in])) if np.any(g_in) else ref
@@ -538,8 +557,7 @@ class SweepPanel:
                                 for d in dips])
         self._response_title(c is not None)
         self.band_region.setRegion([np.log10(rep.band[0]), np.log10(rep.band[1])])
-        self.p_h.setXRange(np.log10(20.0), np.log10(20000.0), padding=0)
-        self.p_h.setYRange(-30, 15, padding=0)
+        self.graphs.show_values()
 
     def on_report(self, rep: SweepReport):
         self.report = rep
@@ -589,6 +607,8 @@ class SweepPanel:
         self.p_ir.enableAutoRange(axis="y")
         self._draw_gate()
         self._draw_response()
+        self.p_h.setXRange(np.log10(20.0), np.log10(20000.0), padding=0)
+        self.p_h.setYRange(-30, 15, padding=0)
 
         self.c_h2.setData(rep.hd_f, rep.hd_db.get(2, np.full(len(rep.hd_f), np.nan)))
         self.c_h3.setData(rep.hd_f, rep.hd_db.get(3, np.full(len(rep.hd_f), np.nan)))
@@ -596,6 +616,7 @@ class SweepPanel:
         self.c_noise.setData(rep.hd_f, rep.hd_noise_db)
         self.p_hd.setXRange(np.log10(20.0), np.log10(20000.0), padding=0)
         self.p_hd.setYRange(-90, 0, padding=0)
+        self.graphs.fresh()
 
         saved = info.get("saved_to") or info.get("loaded_from") or ""
         self.win._status("Done" + (f"\n{Path(saved).name}" if saved else ""), GOOD)

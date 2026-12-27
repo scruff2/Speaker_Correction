@@ -20,6 +20,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 from scipy.signal import resample
 
+from .graph_bar import GraphBar, page
 from .session import SyncReport, analyze, load_capture, save_capture, schedule_params
 from .signals import MarkerSpec, build_sync_schedule, lin_to_db
 
@@ -43,7 +44,7 @@ class ScopeWindow(QtWidgets.QMainWindow):
         left = self._build_controls()
         self.sync_plots = self._build_plots()
         self.plot_stack = QtWidgets.QStackedWidget()
-        self.plot_stack.addWidget(self.sync_plots)
+        self.plot_stack.addWidget(self.sync_page)
         self.meas_stack = QtWidgets.QStackedWidget()
         self.meas_stack.addWidget(self._build_measurements())
 
@@ -58,14 +59,14 @@ class ScopeWindow(QtWidgets.QMainWindow):
             cb.setMinimumContentsLength(8)
         self._left = left
         self._left_area = left.findChild(QtWidgets.QScrollArea)
-        self.plot_stack.addWidget(self.music.plots)
+        self.plot_stack.addWidget(self.music.page)
         self.meas_stack.addWidget(self.music.meas_widget)
 
         from .sweep_ui import SweepPanel
 
         self.sweep = SweepPanel(self)
         self.ctrl_stack.addWidget(self.sweep.controls)
-        self.plot_stack.addWidget(self.sweep.plots)
+        self.plot_stack.addWidget(self.sweep.page)
         self.meas_stack.addWidget(self.sweep.meas_widget)
 
         split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
@@ -327,8 +328,8 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.p_wave = plot(0, 0, "", "time on playback clock (s)", "amplitude (FS)", colspan=2)
         self.p_wave.setDownsampling(auto=True, mode="peak")
         self.p_wave.setClipToView(True)
-        self.c_ch1 = self.p_wave.plot(pen=pg.mkPen(CH1, width=1))
-        self.c_ch2 = self.p_wave.plot(pen=pg.mkPen(CH2, width=1))
+        self.c_ch1 = self.p_wave.plot(pen=pg.mkPen(CH1, width=1), name="CH1 played")
+        self.c_ch2 = self.p_wave.plot(pen=pg.mkPen(CH2, width=1), name="CH2 recorded")
         self.cur_a = pg.InfiniteLine(angle=90, movable=True, pen=pg.mkPen("#ffffff", style=QtCore.Qt.DashLine),
                                      label="A", labelOpts={"position": 0.95, "color": "#ffffff"})
         self.cur_b = pg.InfiniteLine(angle=90, movable=True, pen=pg.mkPen("#ff8ad8", style=QtCore.Qt.DashLine),
@@ -339,7 +340,8 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.marker_ticks: list[pg.InfiniteLine] = []
 
         self.p_res = plot(1, 0, "Marker timing residual", "time (s)", "residual (us)")
-        self.c_res = self.p_res.plot(pen=pg.mkPen(CH2, width=1), symbol="o", symbolSize=6, symbolBrush=CH2, symbolPen=None)
+        self.c_res = self.p_res.plot(pen=pg.mkPen(CH2, width=1), symbol="o", symbolSize=6, symbolBrush=CH2, symbolPen=None,
+                                     name="residual")
         self.p_res.addLine(y=0, pen=pg.mkPen(DIM))
         self.bad_regions: list[pg.LinearRegionItem] = []
 
@@ -359,7 +361,20 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.p_fft = plot(2, 1, "Spectrum, first tone segment", "frequency (Hz)", "level (dBFS)")
         self.p_fft.setLogMode(x=True, y=False)
         set_log_freq_ticks(self.p_fft)
-        self.c_fft = self.p_fft.plot(pen=pg.mkPen(CH2, width=1))
+        self.c_fft = self.p_fft.plot(pen=pg.mkPen(CH2, width=1), name="CH2")
+
+        def about():
+            info = self.report.info if self.report else {}
+            saved = info.get("saved_to") or info.get("loaded_from")
+            return Path(saved).stem if saved else info.get("source", "")
+
+        self.graphs = GraphBar(about)
+        self.graphs.add(self.p_wave, "Traces", x="s", y="", digits=4, view=glw, cursors=(self.cur_a, self.cur_b))
+        self.graphs.add(self.p_res, "Timing residual", x="s", y="us", digits=2, view=glw)
+        self.graphs.add(self.p_ph, "Tone phase", x="s", y="deg", digits=2, view=glw)
+        self.graphs.add(self.p_eye, "Marker overlay", x="us", y="", digits=4, view=glw)
+        self.graphs.add(self.p_fft, "Spectrum", y="dBFS", view=glw)
+        self.sync_page = page(glw, self.graphs)
         return glw
 
     def _build_measurements(self) -> QtWidgets.QWidget:
@@ -737,6 +752,7 @@ class ScopeWindow(QtWidgets.QMainWindow):
             self.cur_a.setValue(t_m[0])
             self.cur_b.setValue(t_m[1])
         self._update_cursors()
+        self.graphs.fresh()
         saved = info.get("saved_to") or info.get("loaded_from") or ""
         self._status("Done" + (f"\n{Path(saved).name}" if saved else ""), GOOD)
 

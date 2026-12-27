@@ -15,6 +15,7 @@ from PySide6.QtSvgWidgets import QSvgWidget
 from . import guided, mic_volume, panels, room_map
 from .correct import log_grid
 from .guided import FAIL, NOTE, PASS, SIDES, SPOTS, VERIFY_AT, WARN as WARNED, Session, Settings
+from .graph_bar import GraphBar
 from .mic_cal import find_calibrations
 from .ui_common import BAD, CAPTURE_DIR, CH1, CH2, DIM, GOOD, GRID_FG, WARN, JobRunner, freq_plot
 
@@ -194,6 +195,10 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
         right.addWidget(self.lbl_found)
         self.plot = freq_plot("level (dB)")
         right.addWidget(self.plot, 1)
+        self.graphs = GraphBar(lambda: f"{self.session.step(self.key).title}, {'simulated session' if self.session.simulated else 'session of ' + self.session.created}")
+        self.graphs.add(self.plot)
+        right.addWidget(self.graphs)
+        self.curves: list = []
         self.room = QSvgWidget()
         self.room.renderer().setAspectRatioMode(QtCore.Qt.KeepAspectRatio)
         right.addWidget(self.room, 2)
@@ -402,13 +407,16 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
     def _draw(self, d: dict):
         """The step's curves, if it has any."""
         p = self.plot.getPlotItem()
-        p.clear()
+        for c in self.curves:
+            p.removeItem(c)
+        self.curves = []
         key, curves, what, y, x = [], [], "level (dB)", (-20, 15), (30.0, 18000.0)
 
         def add(f, values, colour, name="", width=2, dash=False):
             curves.append(1)
             style = QtCore.Qt.DashLine if dash else QtCore.Qt.SolidLine
-            p.plot(np.asarray(f, dtype=np.float64), guided._floats(values), pen=pg.mkPen(colour, width=width, style=style), connect="finite")
+            self.curves.append(p.plot(np.asarray(f, dtype=np.float64), guided._floats(values), pen=pg.mkPen(colour, width=width, style=style),
+                                      connect="finite", name=name.replace(" (dashed)", "") or None))
             if name:
                 key.append(f"<span style='color:{colour}'>{name}</span>")
 
@@ -431,6 +439,7 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
                     add(log_grid(), d[side][first], SIDE_COLOUR[side], f"{side}, {names[0]}")
                     add(log_grid(), d[side][second], SIDE_COLOUR[side], f"{side}, {names[1]} (dashed)", 1, True)
         self.plot.setVisible(bool(curves))
+        self.graphs.setVisible(bool(curves))
         self.lbl_key.setVisible(bool(curves))
         surfaces = bool(d.get("surfaces"))
         self.room.setVisible(surfaces)
@@ -447,6 +456,7 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
             p.setYRange(*y, padding=0)
             p.setXRange(np.log10(x[0]), np.log10(x[1]), padding=0)
             self.lbl_key.setText(" &nbsp; ".join(key))
+            self.graphs.fresh()
 
     # ------------------------------------------------------------------- work
     def equipment(self) -> dict:

@@ -7,6 +7,7 @@ from PySide6 import QtCore, QtWidgets
 
 from .distortion import (BANDS, MAX_SWEEP_DBFS, PAIRS, PROBE_GAP_S, PROBE_S, TAIL_S, LevelRun, TestSpec, hardware_player,
                          run_levels, save_recording, simulated_player)
+from .graph_bar import GraphBar
 from .sweep_ui import CORRECTION_DIR
 from .ui_common import BAD, CAPTURE_DIR, CH2, DIM, GOOD, JobRunner, RES, WARN, freq_plot
 
@@ -80,6 +81,10 @@ class DistortionWindow(QtWidgets.QDialog, JobRunner):
             w.setLabel("bottom", "frequency of the tone (Hz)")
             plots.addWidget(w)
         right.addLayout(plots, 3)
+        self.graphs = GraphBar(lambda: ("Simulated panel" if self.simulated else self.run.result.model.label if self.run and self.run.result else "") or "Distortion test")
+        for n, w in self.plots.items():
+            self.graphs.add(w, "2nd harmonic" if n == 2 else "3rd harmonic", share="tone")
+        right.addWidget(self.graphs)
         self.key = QtWidgets.QLabel("")
         self.key.setTextFormat(QtCore.Qt.RichText)
         right.addWidget(self.key)
@@ -176,19 +181,21 @@ class DistortionWindow(QtWidgets.QDialog, JobRunner):
             colour = LEVEL_COLOURS[k % len(LEVEL_COLOURS)]
             key.append(f"<span style='color:{colour}'>{d.spec.level_dbfs:.0f} dBFS</span>")
             for n, w in self.plots.items():
-                self.curves.append((w, w.plot(d.f, d.hd_db[n], pen=pg.mkPen(colour, width=2), connect="finite")))
+                self.curves.append((w, w.plot(d.f, d.hd_db[n], pen=pg.mkPen(colour, width=2), connect="finite", name=f"{d.spec.level_dbfs:.0f} dBFS")))
         if run.plain:
             d = run.plain[-1]
             w = self.plots[2]
-            self.curves.append((w, w.plot(d.f, d.noise_db, pen=pg.mkPen(DIM, width=1, style=QtCore.Qt.DashLine), connect="finite")))
+            self.curves.append((w, w.plot(d.f, d.noise_db, pen=pg.mkPen(DIM, width=1, style=QtCore.Qt.DashLine), connect="finite", name="noise")))
             key.append(f"<span style='color:{DIM}'>noise at {d.spec.level_dbfs:.0f} dBFS (dashed)</span>")
         if corrected:
             for n, w in self.plots.items():
-                self.curves.append((w, w.plot(corrected.f, corrected.hd_db[n], pen=pg.mkPen(GOOD, width=2), connect="finite")))
+                self.curves.append((w, w.plot(corrected.f, corrected.hd_db[n], pen=pg.mkPen(GOOD, width=2), connect="finite", name="corrected")))
             key.append(f"<span style='color:{GOOD}'>{corrected.spec.level_dbfs:.0f} dBFS, corrected</span>")
         self.key.setText(" &nbsp; ".join(key))
         for w in self.plots.values():
+            w.setXRange(np.log10(30.0), np.log10(1500.0), padding=0)
             w.setYRange(-80, 0, padding=0)
+        self.graphs.fresh()
         self._fill_table(run.plain, corrected)
 
         bits, colour = [], GOOD

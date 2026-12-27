@@ -1,9 +1,9 @@
 """Render the screenshots used by the user manual into docs/images.
 
-    python tools/make_manual_images.py [--sweep | --guided] [fifine_capture.npz] [builtin_capture.npz]
+    python tools/make_manual_images.py [--front | --sweep | --guided] [fifine_capture.npz] [builtin_capture.npz]
 
-With --sweep, only the pictures of Sweep mode and the windows opened from it are drawn; with --guided, only those of the
-guided session.
+With --front, only the pictures of the other two modes are drawn; with --sweep, only those of Sweep mode and the windows
+opened from it; with --guided, only those of the guided session. The three can run at the same time.
 
 Run it again whenever the front panel changes, then run build_manual.py.
 """
@@ -39,8 +39,9 @@ def main() -> int:
     glw = win.sync_plots
 
     def settle():
-        for _ in range(6):
-            app.processEvents()
+        loop = QtCore.QEventLoop()  # Windows draws a tick mark over some 200 ms
+        QtCore.QTimer.singleShot(400, loop.quit)
+        loop.exec()
 
     def full(name):
         settle()
@@ -77,7 +78,8 @@ def main() -> int:
         return 0
     if "--sweep" not in sys.argv:
         clock_and_music(win, fifine, builtin, settle, show, full, widget, panel, plot)
-    sweep_mode(win, settle, full, panel)
+    if "--front" not in sys.argv:
+        sweep_mode(win, settle, full, panel)
 
     win.close()
     win.deleteLater()
@@ -91,7 +93,6 @@ def clock_and_music(win, fifine, builtin, settle, show, full, widget, panel, plo
     # --- real capture with the temporary USB microphone ---------------------
     if fifine.exists():
         show(load_capture(fifine))
-        full("full_fifine.png")
         widget(0, "panel_controls.png")
         widget(2, "panel_measure.png")
         plot(win.p_wave, "wave_fifine.png")
@@ -108,10 +109,7 @@ def clock_and_music(win, fifine, builtin, settle, show, full, widget, panel, plo
             win.p_wave.setXRange(t0, t1, padding=0)
             plot(win.p_wave, name)
         win.cb_map.setCurrentIndex(0)
-        win.p_wave.setXRange(t0, t1, padding=0)
-        win.cur_a.setValue(11.5145)
-        win.cur_b.setValue(11.5155)
-        full("full_zoom_cursors.png")
+        win.p_wave.enableAutoRange()
 
     # --- real capture with the laptop's own microphone ----------------------
     if builtin.exists():
@@ -125,6 +123,13 @@ def clock_and_music(win, fifine, builtin, settle, show, full, widget, panel, plo
     if receiver.exists():
         show(load_capture(receiver))
         full("full_integrity.png")
+        win.p_wave.setAutoVisible(y=True)
+        win.p_wave.setXRange(11.5140, 11.5165, padding=0)
+        win.graphs.active.put(0, 11.5145)
+        win.graphs.active.put(1, 11.5155)
+        full("full_zoom_cursors.png")
+        win.p_wave.setAutoVisible(y=False)
+        tour(win, load_capture(receiver), show, settle)
 
     # --- simulated chain -----------------------------------------------------
     sched = build_sync_schedule()
@@ -178,18 +183,36 @@ def clock_and_music(win, fifine, builtin, settle, show, full, widget, panel, plo
         panel(win._left_area, "panel_music_controls.png")
         panel(win._meas_area, "panel_music_corrected.png")
 
-    # --- the correction viewer, with the left and right speaker's corrections ticked
-    lr_run = ROOT / "captures" / "music_20261219_213245.npz"
-    if lr_run.exists():
-        win.load_path(lr_run, blocking=True)
-        win.music.open_viewer()
-        viewer = win.music.viewer
-        for k, entry in enumerate(viewer.items):
-            wanted = entry["correction"].label in ("Left", "Right")
-            viewer.lst.item(k).setCheckState(QtCore.Qt.Checked if wanted else QtCore.Qt.Unchecked)
-        settle()
-        viewer.grab().save(str(OUT / "correction_viewer.png"))
-        viewer.close()
+
+def tour(win, rep, show, settle):
+    """The front panel tall enough to show every control, and where the manual's numbered marks go on it."""
+    was = win.size()
+    win.resize(1500, 1340)
+    show(rep)
+    settle()
+    win.grab().save(str(OUT / "full_tour.png"))
+
+    def at(w, x, y=0):
+        p = w.mapTo(win, QtCore.QPoint(int(x), int(y)))
+        return 100.0 * p.x() / win.width(), 100.0 * p.y() / win.height()
+
+    spots = [at(g, g.width() - 12, 8) for g in win._left_area.widget().findChildren(QtWidgets.QGroupBox) if g.isVisible()]
+    spots.append(at(win.lbl_status, win.lbl_status.width() - 14, win.lbl_status.height() / 2))
+    for g in win.graphs.graphs:
+        r = g.item.sceneBoundingRect()
+        spots.append(at(g.view, r.right() - 14, r.top() + 14))
+    spots.append(at(win.graphs, win.graphs.width() - 14, 18))
+    spots += [at(g, g.width() - 12, 8) for g in win._meas_area.widget().findChildren(QtWidgets.QGroupBox) if g.isVisible()]
+    for k, (x, y) in enumerate(spots, 1):
+        print(f'    <b style="left:{x:.1f}%;top:{y:.1f}%">{k}</b>')
+    win.resize(was)
+
+
+def cursors(bar, a, b):
+    """Both cursors on, at these frequencies."""
+    bar.active.set_cursors(True)
+    bar.active.put(0, a)
+    bar.active.put(1, b)
 
 
 def sweep_mode(win, settle, full, panel):
@@ -205,6 +228,7 @@ def sweep_mode(win, settle, full, panel):
     win.sweep.sp_gate.setValue(1.0)
     win.sweep.on_report(analyze_sweep(sweep_sched, spec, rec, 48000,
                                       {"source": "simulation, +100 ppm, with distortion"}, gate_ms=1.0))
+    cursors(win.sweep.graphs, 200.0, 2000.0)
     full("full_sweep.png")
     panel(win._left_area, "panel_sweep_controls.png")
     # --- several sweeps averaged: the left JBL at three positions
@@ -225,6 +249,7 @@ def sweep_mode(win, settle, full, panel):
         compare = win.open_study("compare")
         compare.add([load_trace(p) for p in spots[:2]])
         settle()
+        cursors(compare.graphs, 200.0, 2000.0)
         compare.read_at(200.0)
         settle()
         compare.grab().save(str(OUT / "compare.png"))
@@ -248,12 +273,44 @@ def sweep_mode(win, settle, full, panel):
     test.sp_to.setValue(-20)
     test.simulated = True
     test.show_run(run_levels(simulated_player(48000), 48000, test.specs(), "Left"))
+    cursors(test.graphs, 63.0, 250.0)
     settle()
     test.grab().save(str(OUT / "distortion.png"))
     test.close()
+    lrs_corrections(win, settle)
     level_check(win, settle)
     guided_session(win, settle)
     win.set_mode(0)
+
+
+def lrs_corrections(win, settle):
+    """The correction viewer and the Correct songs window with the corrections of the two LRS+."""
+    from speakercal.batch_ui import CorrectSongsDialog
+    from speakercal.correction_view import CorrectionViewer
+
+    pair, folder, song = ("Left (sweep)", "Right (sweep)"), ROOT / "corrections", Path.home() / "Music" / "Garota de Ipanema - Sergio Mendes.wav"
+    viewer = CorrectionViewer(win, folder)
+    for k, entry in enumerate(viewer.items):
+        ticked = entry["correction"].label in pair
+        viewer.lst.item(k).setCheckState(QtCore.Qt.Checked if ticked else QtCore.Qt.Unchecked)
+        if ticked:
+            viewer.lst.setCurrentRow(k)
+    viewer.show()
+    settle()
+    viewer.lst.scrollToBottom()
+    cursors(viewer.graphs, 200.0, 1000.0)
+    settle()
+    viewer.grab().save(str(OUT / "correction_viewer.png"))
+    viewer.close()
+    if song.exists():
+        songs = CorrectSongsDialog(win, folder, ROOT / "corrected")  # without a settings file: nothing is remembered
+        songs.set_pair(*(next(c for c in songs.corrections if c.label == label) for label in pair))
+        songs.ed_suffix.setText("corrected, LRS+ listening position")
+        songs.add_paths([song])
+        songs.show()
+        settle()
+        songs.grab().save(str(OUT / "correct_songs.png"))
+        songs.close()
 
 
 def level_check(win, settle):
@@ -318,10 +375,12 @@ def guided_session(win, settle):
         w.open_session(s)
         w.key = "spot_3"
         w.refresh()
+        cursors(w.graphs, 63.0, 125.0)
         settle()
         w.grab().save(str(OUT / "guided.png"))
         for key in ("spot_4", "spot_5", "walls"):
             s.record(key, guided.run_step(s, guided.SimRig(), key))
+        w.graphs.active.set_cursors(False)
         w.key = "walls"
         w.refresh()
         settle()

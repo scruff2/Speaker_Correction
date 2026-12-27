@@ -25,6 +25,7 @@ from .sweep import SweepReport, load_sweep_capture
 PRE_S, POST_S = 0.1, 1.2  # of the exported impulse response, before and after the direct sound
 TEXT_STEP_HZ = 2.5
 TEXT_LEVEL_DB = 75.0  # exported curves have this mean level between 200 and 8000 Hz
+SMOOTHING = (("1/3 octave", 3), ("1/6 octave", 6), ("1/12 octave", 12), ("1/24 octave", 24), ("none", 0))
 _NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
 
 

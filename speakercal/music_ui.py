@@ -16,6 +16,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
+from .graph_bar import GraphBar, page
 from .correct import Correction, design_correction, export_corrected_wav
 from .music import (
     LAG_Q_MIN, MusicReport, analyze_passes, apply_correction, build_music_schedule, load_excerpt,
@@ -46,6 +47,7 @@ class MusicPanel:
         self.correction: Correction | None = None  # the correction in hand: designed here or loaded
         self.controls = self._build_controls()
         self.plots = self._build_plots()
+        self.page = page(self.plots, self.graphs)
         self.meas_widget = self._build_measurements()
         win.busy_widgets += [self.btn_run, self.btn_sim, self.btn_load]
         self._correction_changed()
@@ -191,9 +193,9 @@ class MusicPanel:
         self.p_wave = plot(0, 0, "", "time in the excerpt (s)", "amplitude (FS)", colspan=2)
         self.p_wave.setDownsampling(auto=True, mode="peak")
         self.p_wave.setClipToView(True)
-        self.c_ch1 = self.p_wave.plot(pen=pg.mkPen(CH1, width=1))
-        self.c_ch2 = self.p_wave.plot(pen=pg.mkPen(CH2, width=1))
-        self.c_res = self.p_wave.plot(pen=pg.mkPen(RES, width=1))
+        self.c_ch1 = self.p_wave.plot(pen=pg.mkPen(CH1, width=1), name="CH1 played")
+        self.c_ch2 = self.p_wave.plot(pen=pg.mkPen(CH2, width=1), name="CH2 recorded")
+        self.c_res = self.p_wave.plot(pen=pg.mkPen(RES, width=1), name="RES residual")
         self.cur_a = pg.InfiniteLine(angle=90, movable=True, pen=pg.mkPen("#ffffff", style=QtCore.Qt.DashLine),
                                      label="A", labelOpts={"position": 0.95, "color": "#ffffff"})
         self.cur_b = pg.InfiniteLine(angle=90, movable=True, pen=pg.mkPen("#ff8ad8", style=QtCore.Qt.DashLine),
@@ -207,15 +209,15 @@ class MusicPanel:
         # The curves are named in the title, in their colours: a legend inside
         # the plot would sit on the curves when the window is short.
         self.c_band_sig = self.p_band.plot(pen=pg.mkPen(CH2, width=1), symbol="o", symbolSize=5, symbolBrush=CH2,
-                                           symbolPen=None)
+                                           symbolPen=None, name="recorded")
         self.c_band_res = self.p_band.plot(pen=pg.mkPen(RES, width=1), symbol="t", symbolSize=6, symbolBrush=RES,
-                                           symbolPen=None)
+                                           symbolPen=None, name="residual")
         self.c_band_long = self.p_band.plot(pen=pg.mkPen(WARN, width=1), symbol="s", symbolSize=5, symbolBrush=WARN,
-                                            symbolPen=None)
+                                            symbolPen=None, name="long model")
         self.c_band_noise = self.p_band.plot(pen=pg.mkPen(DIM, width=1, style=QtCore.Qt.DashLine), symbol="x",
-                                             symbolSize=5, symbolPen=DIM)
+                                             symbolSize=5, symbolPen=DIM, name="idle noise")
         self.c_band_nonrep = self.p_band.plot(pen=pg.mkPen(GOOD, width=1), symbol="d", symbolSize=6,
-                                              symbolBrush=GOOD, symbolPen=None)
+                                              symbolBrush=GOOD, symbolPen=None, name="not repeatable")
         self._band_title(False)
         self.band_region = pg.LinearRegionItem([np.log10(200.0), np.log10(8000.0)], movable=False,
                                                brush=pg.mkBrush(255, 255, 255, 14), pen=pg.mkPen(None))
@@ -223,13 +225,13 @@ class MusicPanel:
         self.p_band.addItem(self.band_region)
 
         self.p_h = plot(1, 1, "Frequency response |H|", "frequency (Hz)", "gain (dB)", logx=True)
-        self.c_h = self.p_h.plot(pen=pg.mkPen(CH2, width=1), connect="finite")
+        self.c_h = self.p_h.plot(pen=pg.mkPen(CH2, width=1), connect="finite", name="this run")
         # With a correction in hand: the smoothed response before it, and its gain.
-        self.c_h_before = self.p_h.plot(pen=pg.mkPen("#ffffff", width=1, style=QtCore.Qt.DashLine))
-        self.c_h_gain = self.p_h.plot(pen=pg.mkPen(WARN, width=2))
+        self.c_h_before = self.p_h.plot(pen=pg.mkPen("#ffffff", width=1, style=QtCore.Qt.DashLine), name="before")
+        self.c_h_gain = self.p_h.plot(pen=pg.mkPen(WARN, width=2), name="correction gain")
 
         self.p_coh = plot(2, 0, "Coherence", "frequency (Hz)", "coherence", logx=True)
-        self.c_coh = self.p_coh.plot(pen=pg.mkPen(CH2, width=1))
+        self.c_coh = self.p_coh.plot(pen=pg.mkPen(CH2, width=1), name="coherence")
         self.p_coh.setYRange(0, 1.02, padding=0)
 
         # Shares the lower-left position with the coherence plot (Display selects which).
@@ -237,7 +239,7 @@ class MusicPanel:
                             logx=False, place=False)
         self.p_sweep.setLogMode(x=True, y=False)
         self.c_sweep = self.p_sweep.plot(pen=pg.mkPen(RES, width=1), symbol="o", symbolSize=6, symbolBrush=RES,
-                                         symbolPen=None)
+                                         symbolPen=None, name="residual")
         self.c_sweep_std = self.p_sweep.plot(pen=None, symbol="o", symbolSize=11, symbolBrush=None,
                                              symbolPen=pg.mkPen("#ffffff", width=1.5))
         self.sweep_floor = pg.InfiniteLine(angle=0, movable=False, pen=pg.mkPen(GOOD, style=QtCore.Qt.DashLine),
@@ -256,12 +258,25 @@ class MusicPanel:
             f"<span style='color:#d6dde4'>Delay, drift removed:</span> <span style='color:{CH2}'>measured</span> &nbsp;"
             f"<span style='color:{WARN}'>followed</span>", size="9pt")
         # What the analysis followed and removed (steps and wander), under the measured points.
-        self.c_lag_model = self.p_lag.plot(pen=pg.mkPen(WARN, width=2))
-        self.c_lag = self.p_lag.plot(pen=None, symbol="o", symbolSize=4, symbolBrush=CH2, symbolPen=None)
+        self.c_lag_model = self.p_lag.plot(pen=pg.mkPen(WARN, width=2), name="followed")
+        self.c_lag = self.p_lag.plot(pen=None, symbol="o", symbolSize=4, symbolBrush=CH2, symbolPen=None, name="measured")
         self.lag_zone_items: list = []
         self.lag_note = pg.LabelItem(justify="right", color=DIM, size="8pt")
         self.lag_note.setParentItem(self.p_lag.vb)
         self.lag_note.anchor(itemPos=(1, 0), parentPos=(1, 0), offset=(-6, 2))
+
+        def about():
+            info = self.report.info if self.report else {}
+            saved = info.get("saved_to") or info.get("loaded_from")
+            return Path(saved).stem if saved else info.get("source", "")
+
+        self.graphs = GraphBar(about)
+        self.graphs.add(self.p_wave, "Traces", x="s", y="", digits=4, view=glw, cursors=(self.cur_a, self.cur_b))
+        self.graphs.add(self.p_band, "Band levels", y="dBFS", view=glw)
+        self.graphs.add(self.p_h, "Response", view=glw)
+        self.graphs.add(self.p_coh, "Coherence", y="", digits=3, view=glw)
+        self.graphs.add(self.p_sweep, "Residual vs model length", x="s", view=glw)
+        self.graphs.add(self.p_lag, "Delay", x="s", y="us", digits=2, view=glw)
         return glw
 
     def _build_measurements(self) -> QtWidgets.QWidget:
@@ -594,6 +609,7 @@ class MusicPanel:
         self.c_h_before.setData(c.f[show], c.before_db[show])
         self.c_h_gain.setData(c.f[show], c.gain_db[show])
         this = "corrected" if (rep is not None and rep.correction is not None) else "this run"
+        self.c_h.opts["name"] = this
         self.p_h.setTitle(
             f"<span style='color:#d6dde4'>|H|:</span> <span style='color:{CH2}'>{this}</span> &nbsp;"
             f"<span style='color:#ffffff'>before</span> &nbsp;<span style='color:{WARN}'>correction gain</span>",
@@ -746,6 +762,7 @@ class MusicPanel:
         self.cur_a.setValue(0.25 * rep.t[-1])
         self.cur_b.setValue(0.75 * rep.t[-1])
         self._update_cursors()
+        self.graphs.fresh()
         saved = info.get("saved_to") or info.get("loaded_from") or ""
         self.win._status("Done" + (f"\n{Path(saved).name}" if saved else ""), GOOD)
         # The readouts now hold real values, which can be wider than the placeholders were.
@@ -772,6 +789,7 @@ class MusicPanel:
         self.glw.ci.removeItem(self.lower_plot)
         self.glw.ci.addItem(want, row=2, col=0)
         self.lower_plot = want
+        self.graphs.update_list()
 
     def _show_breakdown(self, rep: MusicReport, s: dict):
         """Readouts and sweep plot for the split of the residual (see separate.py)."""

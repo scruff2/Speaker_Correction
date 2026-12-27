@@ -34,6 +34,8 @@ the recording with what was played.
 - **Reflections.** Works out from the guided session's sweeps which walls reflect most
   and where on them a panel would act, and compares two sessions to tell whether the
   panels helped. Tested in simulation only so far.
+- **Cursors on every graph**, with a table of levels and differences, and the same
+  controls everywhere: undo zoom, fit, axis limits, and saving a picture.
 - **Loudness in dB SPL**, with a UMIK-1 and its calibration file.
 
 The full description is in **`speakercal User Manual.html`** (open it in a browser).

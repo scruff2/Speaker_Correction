@@ -243,25 +243,27 @@
 <h2 id="tour">4. Front panel tour</h2>
 <figure>
   <div class="tour">
-    <img src="images/full_fifine.png" alt="The complete front panel showing a real capture">
-    <b style="left:22.3%;top:2.7%">1</b>
-    <b style="left:22.3%;top:12.4%">2</b>
-    <b style="left:22.3%;top:33.3%">3</b>
-    <b style="left:22.3%;top:63.6%">4</b>
-    <b style="left:22.3%;top:83.5%">5</b>
-    <b style="left:12.8%;top:97.6%">6</b>
-    <b style="left:76.8%;top:6.6%">7</b>
-    <b style="left:50%;top:44.1%">8</b>
-    <b style="left:76.8%;top:44.1%">9</b>
-    <b style="left:50%;top:73.5%">10</b>
-    <b style="left:76.8%;top:73.5%">11</b>
-    <b style="left:98.7%;top:2.7%">12</b>
-    <b style="left:98.7%;top:23.8%">13</b>
-    <b style="left:98.7%;top:37.4%">14</b>
-    <b style="left:98.7%;top:53.6%">15</b>
-    <b style="left:98.7%;top:69.7%">16</b>
+    <img src="images/full_tour.png" alt="The complete front panel showing a real capture">
+    <b style="left:23.1%;top:3.1%">1</b>
+    <b style="left:23.1%;top:9.3%">2</b>
+    <b style="left:23.1%;top:30.9%">3</b>
+    <b style="left:23.1%;top:51.2%">4</b>
+    <b style="left:23.1%;top:63.7%">5</b>
+    <b style="left:23.5%;top:98.4%">6</b>
+    <b style="left:76.8%;top:3.6%">7</b>
+    <b style="left:50.3%;top:41.9%">8</b>
+    <b style="left:76.8%;top:41.9%">9</b>
+    <b style="left:50.3%;top:67.8%">10</b>
+    <b style="left:76.8%;top:67.8%">11</b>
+    <b style="left:77.4%;top:94.3%">12</b>
+    <b style="left:98.6%;top:3.1%">13</b>
+    <b style="left:98.6%;top:16.6%">14</b>
+    <b style="left:98.6%;top:26.7%">15</b>
+    <b style="left:98.6%;top:35.2%">16</b>
+    <b style="left:98.6%;top:45.4%">17</b>
+    <b style="left:98.6%;top:55.5%">18</b>
   </div>
-  <figcaption>The front panel in clock synchronization mode after a real acquisition: laptop speakers recorded by the fifine USB microphone.</figcaption>
+  <figcaption>The front panel in clock synchronization mode after a real acquisition: the left LRS+ through the receiver. The window is drawn taller than it opens, so that every group shows.</figcaption>
 </figure>
 <ol class="keyed">
   <li><b>Mode.</b> Clock synchronization (this section), Music run (section 15) or Sweep (section 16). The Devices group is shared; everything below it, the plots and the readouts change with the mode.</li>
@@ -275,11 +277,13 @@
   <li><b>Tone phase against time.</b> The phase of the test tone in each segment. Uncorrected drift appears as a ramp.</li>
   <li><b>Marker overlay.</b> Every received marker drawn on top of the others, like persistence on a scope. Horizontal spread is timing jitter.</li>
   <li><b>Spectrum.</b> The first tone segment of CH2 in dBFS on a logarithmic frequency axis.</li>
+  <li><b>Graph controls.</b> Cursors, zoom, limits and pictures for the plot chosen in the list, with a table of what its traces read at the cursors. See <a href="#graph-bar">The controls under the graphs</a>.</li>
   <li><b>Clock readouts.</b> Drift, start offset, residual, discontinuities, markers found, marker signal-to-noise ratio.</li>
+  <li><b>Stream integrity.</b> Whether the audio arrived unbroken. See <a href="#theory">section 10</a>.</li>
   <li><b>Tone phase span.</b> Peak-to-peak phase change of the test tone over the run, computed three ways: with only the start offset removed (no drift correction), with the linear clock fit, and with the piecewise map through the markers. These are the same three options as the Display selector, described in section 5, and the three traces in the tone phase plot.</li>
   <li><b>Levels.</b> Recording peak, noise floor, tone level, and a clipping flag.</li>
   <li><b>Streams.</b> Sample rates, exclusive or shared mode, overrun and underrun counts, and the data source.</li>
-  <li><b>Cursors.</b> Positions of A and B, their difference &Delta;t, and 1/&Delta;t.</li>
+  <li><b>Cursors.</b> Positions of A and B on the main traces, their difference &Delta;t, and 1/&Delta;t.</li>
 </ol>
 
 <h2 id="controls">5. Controls</h2>
@@ -335,8 +339,29 @@
   <tr><td>Right-drag</td><td>Scale: horizontal movement scales time, vertical movement scales amplitude.</td></tr>
   <tr><td>Right-click</td><td>Menu with View All, axis options and export.</td></tr>
   <tr><td>Small "A" at the lower left of a plot</td><td>Return to automatic scaling.</td></tr>
-  <tr><td>Drag cursor A or B</td><td>Move a cursor on the main trace plot.</td></tr>
+  <tr><td>Click</td><td>Choose the plot for the controls under the graphs, and for the keys.</td></tr>
+  <tr><td>Drag cursor A or B</td><td>Move a cursor.</td></tr>
 </table></div>
+
+<h3 id="graph-bar">The controls under the graphs</h3>
+<p>Every window with graphs has the same row of controls under them. Where there are several graphs it acts on one of them: the one named in the list at its left, which has a thin frame. Click a graph to choose it.</p>
+<div class="scroll"><table>
+  <tr><th>Control</th><th>Key</th><th>What it does</th></tr>
+  <tr><td>Cursors</td><td>C</td><td>Two cursors, A and B, and a table of what every trace reads at each of them and the difference. Between two frequencies the table also gives the octaves; between two times, the frequency with that period.</td></tr>
+  <tr><td></td><td>Left, Right</td><td>Move the cursor last used by one pixel, or by ten with Shift. A and B choose the cursor.</td></tr>
+  <tr><td>Undo zoom</td><td>Ctrl+Z</td><td>Back to the view before, up to 50 steps. Turns of the wheel in quick succession are one step.</td></tr>
+  <tr><td>Fit</td><td>F</td><td>Both axes to all of the data.</td></tr>
+  <tr><td>Reset</td><td></td><td>The view the graph was drawn with.</td></tr>
+  <tr><td>Limits...</td><td></td><td>Type the ends of both axes.</td></tr>
+  <tr><td>Smoothing</td><td></td><td>On the Response plot of Sweep mode, for the blue curve: 1/3 to 1/24 octave, or none. It changes the display only, not the readouts or a correction. The Compare window has its own.</td></tr>
+  <tr><td>Picture</td><td></td><td>Saves the graph as a PNG file, or copies it, at twice the size on screen. The name of the measurement and the cursor table are put under it.</td></tr>
+</table></div>
+<ul>
+  <li><b>The table reads the data, not the screen.</b> Between two measured points it takes the straight line between them. Zooming does not change a reading. A dash means that the trace has no value there.</li>
+  <li><b>The keys</b> work once the graph has been clicked.</li>
+  <li><b>In Compare and in the Distortion test</b> the cursors of the two graphs move together.</li>
+  <li><b>New data starts afresh:</b> the zoom steps before it cannot be undone. The cursors stay where they are, except on the main traces.</li>
+</ul>
 
 <h2 id="running">6. Running a measurement</h2>
 <h3>A first run with no hardware</h3>
@@ -416,8 +441,8 @@
   <figure><img src="images/wave_zoom_linear.png" alt="Zoomed view of the last marker with the linear clock fit"><figcaption>Same instant, <b>linear clock fit</b>. CH2 has moved by the accumulated drift, about 0.34 ms after 11 s at &minus;31 ppm.</figcaption></figure>
 </div>
 <h3>Cursors</h3>
-<figure><img src="images/full_zoom_cursors.png" alt="Front panel zoomed in with cursors one millisecond apart"><figcaption>Cursors A and B placed 1 ms apart on a zoomed view. The Cursors group reads &Delta;t = 1000 &micro;s and 1/&Delta;t = 1000 Hz.</figcaption></figure>
-<p>Drag a cursor by its dashed line. The readouts update as it moves. Placing A and B on neighbouring peaks gives the period and frequency of whatever is on screen; placing them on a CH1 feature and the matching CH2 feature gives the delay through the chain at that frequency.</p>
+<figure><img src="images/full_zoom_cursors.png" alt="Front panel zoomed in with cursors one millisecond apart"><figcaption>Cursors A and B placed 1 ms apart on a zoomed view. The table under the plots reads the time between them, 1000 Hz as its inverse, and the level of both channels at each.</figcaption></figure>
+<p>Drag a cursor by its dashed line, or move it with the arrow keys (<a href="#graph-bar">the controls under the graphs</a>). The readouts update as it moves. Placing A and B on neighbouring peaks gives the period and frequency of whatever is on screen; placing them on a CH1 feature and the matching CH2 feature gives the delay through the chain at that frequency.</p>
 
 <h3>Marker timing residual</h3>
 <div class="pair">
@@ -533,7 +558,7 @@
   <tr><td>Fixed stream, new check</td><td>2.5 &micro;s</td><td>0.999</td><td>1.9%</td><td>PASS</td></tr>
 </table></div>
 <figure><img src="images/full_integrity.png" alt="Clock check on the receiver with the Stream integrity group"><figcaption>The clock check on the left LRS+ through the receiver, with the fixed stream. The Stream integrity group, below Clock in the right-hand panel, reads PASS. Tone wobble is amber: something in the room moved during the last two seconds, which is visible as the bulge in the last tone segment of the trace.</figcaption></figure>
-<p>The front panel pictures elsewhere in sections 4 to 9 were made before this group was added and do not show it.</p>
+<p>The built-in microphone's picture in section 9 was made before this group and the controls under the graphs were added, and does not show them.</p>
 <p>Captures made before this change keep their regular markers and 1 kHz tone when loaded. Their Marker match readout is marked "not staggered", and only the tone can reveal a fault in them.</p>
 <h3>Finding the markers</h3>
 <ol>
@@ -671,6 +696,7 @@
   <tr><th>Path</th><th>Contents</th></tr>
   <tr><td><code>speakercal\scope_ui.py</code></td><td>The front panel</td></tr>
   <tr><td><code>speakercal\audio_io.py</code></td><td>Simultaneous playback and recording on two devices</td></tr>
+  <tr><td><code>speakercal\graph_bar.py</code></td><td>The controls under every graph: cursors, zoom, limits, pictures</td></tr>
   <tr><td><code>speakercal\signals.py</code></td><td>Marker chirp and schedule construction</td></tr>
   <tr><td><code>speakercal\sync.py</code></td><td>Marker detection, clock fit, re-timing</td></tr>
   <tr><td><code>speakercal\session.py</code></td><td>One run: analysis, summary, saving and loading</td></tr>
@@ -915,7 +941,7 @@
     <tr><td>Applied in this run, Flatness in band, Flatness before, Level trim</td><td>The Correction group. See <a href="#music-correct">Applying a correction</a>. Flatness in band is shown for every run, corrected or not.</td></tr>
     <tr><td>Mode out / in, Over / underruns, Source</td><td>As in clock synchronization mode. With several passes, the over and underrun counts are totals, and the mode shows shared if any pass ran shared.</td></tr>
     <tr><td>Mic calibration</td><td>The calibration file the run was analysed with, in green; "none" if there was none. Amber if the input was a UMIK and no file was applied. The same readout is in Sweep mode. See <a href="#mic-cal">Microphone calibration</a>.</td></tr>
-    <tr><td>A, B, dt, 1/dt</td><td>The two cursors on the trace plot, at the bottom of the panel.</td></tr>
+    <tr><td>A, B, dt, 1/dt</td><td>The two cursors on the trace plot, at the bottom of the panel. The table under the graphs also gives the levels there.</td></tr>
   </table></div>
 </div>
 
@@ -1011,7 +1037,7 @@
 <p>The line under Apply to playback names the correction in hand, with its band and limits. It reads "none: run, then design" until one is designed or loaded, and until then Apply to playback and Save corrected WAV... are greyed out.</p>
 <h4>Seeing what a correction does</h4>
 <p>Press <b>View corrections...</b> in the Correction group. A separate window shows the gain of a correction against frequency: how many decibels it adds or takes away at each frequency. That curve is the whole correction. Nothing else is done to the file except one overall level trim.</p>
-<figure><img src="images/correction_viewer.png" alt="The correction viewer with the left and right corrections overlaid"><figcaption>The correction viewer with the left and right LRS+ corrections overlaid. The flat top between 1 and 1.6 kHz is the 6 dB boost limit. Outside the shaded band the gain is 0 dB: the file is left alone there.</figcaption></figure>
+<figure><img src="images/correction_viewer.png" alt="The correction viewer with the left and right corrections overlaid"><figcaption>The correction viewer with the left and right LRS+ corrections overlaid. The flat top of the right one near 1 kHz is the 6 dB boost limit. Outside the shaded band the gain is 0 dB: the file is left alone there.</figcaption></figure>
 <div class="scroll"><table>
   <tr><th>Part of the window</th><th>Meaning</th></tr>
   <tr><td>The list</td><td>Every correction available: the one in hand, the one the run on screen was played through, and those saved in <code>corrections\</code>, newest first. Tick the ones to show. Each entry is written in the colour of its curve, so the list is also the key. Rest the pointer on an entry for its details.</td></tr>
