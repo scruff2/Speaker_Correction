@@ -299,7 +299,7 @@ def sweep_mode(win, settle, full, panel):
 
 def lrs_corrections(win, settle):
     """The correction viewer and the Correct songs window with the corrections of the two LRS+."""
-    from speakercal.batch_ui import CorrectSongsDialog
+    from speakercal.batch_ui import ApoExportDialog, CorrectSongsDialog
     from speakercal.correction_view import CorrectionViewer
 
     pair, folder, song = ("Left (sweep)", "Right (sweep)"), ROOT / "corrections", Path.home() / "Music" / "Garota de Ipanema - Sergio Mendes.wav"
@@ -321,9 +321,23 @@ def lrs_corrections(win, settle):
         songs.set_pair(*(next(c for c in songs.corrections if c.label == label) for label in pair))
         songs.ed_suffix.setText("corrected, LRS+ listening position")
         songs.add_paths([song])
+        shown = r"C:\Users\you\Documents\Speaker_Correction"  # not the name of whoever draws the picture
+        songs.ed_dir.setText(shown + r"\corrected")
         songs.show()
         settle()
         songs.grab().save(str(OUT / "correct_songs.png"))
+        export = ApoExportDialog(songs, *(next(c for c in songs.corrections if c.label == label) for label in pair), (),
+                                 Path(tempfile.mkdtemp()), "LRS+ listening position")
+        where = export.ed_dir.text()
+        export.export()
+        texts = [(w, w.text().replace(where, shown + r"\equalizer_apo")) for w in (export.lbl_plan, export.txt)]
+        export.ed_dir.setText(shown + r"\equalizer_apo")
+        for w, text in texts:
+            w.setText(text)
+        export.show()
+        settle()
+        export.grab().save(str(OUT / "apo_export.png"))
+        export.close()
         songs.close()
 
 

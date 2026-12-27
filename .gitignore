@@ -10,6 +10,11 @@ captures/
 corrected/
 # what the Correct songs window was last set to (holds local folder names)
 correct_songs_settings.json
+# made for one pair of speakers in one room, and for one microphone
+corrections/
+Microphone/*
+!Microphone/README.md
+/Correct songs*.bat
 # exports for Equalizer APO: made from the corrections, so not kept
 equalizer_apo/
 # measurements exported for REW

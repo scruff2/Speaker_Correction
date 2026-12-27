@@ -141,11 +141,9 @@ def test_a_step_that_cannot_be_done_says_why(pair, monkeypatch):
 
 
 def test_each_step_uses_the_calibration_for_its_angle(pair):
-    from speakercal.mic_cal import INFO_KEY, find_calibrations
+    from speakercal.mic_cal import INFO_KEY
 
     _, w = pair
-    if {c.angle for c in find_calibrations()} != {0, 90}:
-        pytest.skip("the UMIK-1's files are not here")
     for angle in (0, 90):
         name = w._mic_info(angle)[INFO_KEY]["path"] if "path" in w._mic_info(angle)[INFO_KEY] else str(w._mic_info(angle)[INFO_KEY])
         assert ("90" in name) == (angle == 90)

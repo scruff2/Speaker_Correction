@@ -84,7 +84,7 @@ py -3.12 -m venv .venv
 | `tests/` | Automated tests against a simulated speaker, room and clock |
 | `docs/`, `tools/` | Source of the manual and the scripts that rebuild it |
 | `speakercal User Manual.html` | The built manual, pictures embedded |
-| `corrections/` | Saved corrections (small files: a gain curve and how it was made) |
+| `Microphone/` | Where your microphone's own calibration files go |
 | `signal_flow - USB microphone.html` | Diagram of the hardware setup |
 
 ## Not in the repository
@@ -92,12 +92,24 @@ py -3.12 -m venv .venv
 - `captures/`: the raw recordings of each run. They are large and contain excerpts
   of commercial music.
 - `corrected/`: corrected copies of whole songs.
+- `corrections/`: the corrections you make. They fit one pair of speakers in one room.
+- Calibration files: every microphone has its own.
 - `rew/`: sweeps exported for REW.
 - `sessions/`: guided sessions and their reports.
 - `.venv/`: the Python environment; recreate it with the commands above.
 
 `tools/make_manual_images.py` renders some of the manual's pictures from files in
 `captures/`. Without them it skips those pictures and keeps the existing ones.
+
+## State of the project
+
+Made for one system and shared as it is. The clock handling, the sweeps and the linear correction have been used
+on real speakers. The distortion correction, the guided session, the search for reflections and the commands for
+an AI assistant have so far run on simulated speakers only. Begin with the volume low.
+
+## Licence
+
+[MIT](LICENSE). The packages it uses have their own licences; PySide6 is under the LGPL.
 
 ## Hardware used so far
 

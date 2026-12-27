@@ -20,15 +20,13 @@ set it up, do all of it and tell them in plain words what you are doing. Windows
    `py -3.12 -m venv .venv`, then `.venv/Scripts/python.exe -m pip install -r requirements.txt`.
 3. **Check it without sound:** `new --sim --dur 3 --without distortion`, then `run --sim`. Tell the user it works, and how the
    simulated speakers did. Say that those figures are not theirs.
-4. **The microphone's calibration files.** Every UMIK-1 has its own. Ask for the serial number, which is printed on the microphone,
-   and compare it with the folder in `Microphone/`. If that is for another serial number, it belongs to somebody else's
-   microphone: move it out of `Microphone/`, with the user's yes. The user gets their own two files, for 0 and for 90 degrees,
-   from miniDSP's website with the serial number, and you put them in `Microphone/`. The 90-degree file keeps `90deg` in its name.
-   Using the wrong files puts errors into the correction, and nothing in the program can notice.
+4. **The microphone's calibration files.** Every UMIK-1 has its own, for 0 and for 90 degrees. The user gets them from miniDSP's
+   website with the serial number printed on the microphone, and you put them in `Microphone/`. The 90-degree file keeps `90deg`
+   in its name. Compare the serial number in the files with the one on the microphone: the wrong files put errors into the
+   correction, and nothing in the program can notice.
 5. **Equalizer APO** plays the correction. It is needed at the end, not for measuring. The user installs it: ticks the speakers in its
    Device Selector, with the speakers connected and on, and restarts the computer. `status` tells whether it is there and attached.
-6. **What was somebody else's:** the files in `corrections/` were made for other speakers in another room. Do not offer them.
-7. Offer a shortcut on the desktop to `.venv/Scripts/pythonw.exe -m speakercal.scope_ui`, starting in this folder, with the icon
+6. Offer a shortcut on the desktop to `.venv/Scripts/pythonw.exe -m speakercal.scope_ui`, starting in this folder, with the icon
    `speakercal/speakercal.ico`.
 
 Then say what comes next: connect the speakers and the microphone, and "Measure my speakers".
@@ -111,5 +109,5 @@ way is two commands, `new --sim --dur 3` and `run --sim`: a few minutes, no soun
   first. No test may play a sound, or touch the real settings or the real Equalizer APO.
 - The manual is built: change `docs/manual_src.html`, then run `tools/build_manual.py`. `tools/make_manual_images.py` redraws the pictures.
 - The user is an electrical engineer used to test equipment. Write plainly, with units, and show the figure behind a verdict.
-- Never commit `captures/`, `corrected/`, `sessions/`, `equalizer_apo/`, `rew/` or the settings file.
+- Never commit `captures/`, `corrections/`, calibration files, `corrected/`, `sessions/`, `equalizer_apo/`, `rew/` or the settings file.
 - Commit and push only when the user asks.

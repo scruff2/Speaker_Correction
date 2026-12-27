@@ -764,7 +764,7 @@
   <tr><td><code>--out-dir</code></td><td><code>equalizer_apo\</code></td><td>Where the folder goes</td></tr>
 </table></div>
 <h3 id="drop-file">Dropping songs on a file</h3>
-<p>The front panel does the same job with more to look at: see <a href="#correct-songs">Correcting several songs for two speakers</a>. The project folder holds <code>Correct songs for LRS+.bat</code>. In File Explorer, select WAV files or a folder of them and drop them on it. A window lists each corrected copy as it is written to <code>corrected\</code> and waits for a key. It runs the command above with the two corrections named near the top of the file; to use other corrections, open the file in Notepad and change the two file names and the suffix. The corrections' file names are shown in the front panel under View corrections.</p>
+<p>The front panel does the same job with more to look at: see <a href="#correct-songs">Correcting several songs for two speakers</a>. To have a file to drop songs on in File Explorer, ask an <a href="#ai">AI assistant</a> to make a batch file that runs the command above with your two corrections.</p>
 
 <p>To run the automated tests:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m pytest tests -q</code></pre>
@@ -1673,7 +1673,7 @@
   <tr><td>A miniDSP UMIK-1 microphone</td><td>With its serial number, which is printed on it. Other microphones are refused, because their own errors would go into the correction.</td></tr>
   <tr><td>A stand for the microphone</td><td>A camera tripod or a small microphone stand. Not your hand.</td></tr>
   <tr><td>A Claude account</td><td>Check at claude.com that your plan includes Claude Code. It may take a paid plan.</td></tr>
-  <tr><td>The speakercal folder</td><td>It is not on a public website. Whoever gave you this manual can give you the folder, for example as a ZIP file.</td></tr>
+  <tr><td>The speakercal folder</td><td>From <b>github.com/scruff2/Speaker_Correction</b>. If that page is not found, ask whoever gave you this manual for the folder as a ZIP file.</td></tr>
 </table></div>
 
 <h3>Step 1. Install the Claude app</h3>
@@ -1684,7 +1684,8 @@
 
 <h3>Step 2. Put the speakercal folder on the computer</h3>
 <ol>
-  <li>If it came as a ZIP file, right-click the file, choose <b>Extract All</b>, and choose your Documents folder.</li>
+  <li>On the page above, press the green <b>Code</b> button and choose <b>Download ZIP</b>. You need no GitHub account.</li>
+  <li>Right-click the downloaded file, choose <b>Extract All</b>, and choose your Documents folder.</li>
   <li>Open the folder and check that you see <code>AGENTS.md</code> in it. If you see only another folder, go into that one: that is the speakercal folder.</li>
 </ol>
 
@@ -1703,7 +1704,7 @@
 <ol>
   <li>Find the serial number on the microphone, and tell it to the assistant.</li>
   <li>On miniDSP's website, enter the serial number on the UMIK-1 page, and download both files: the normal one and the one for <b>90 degrees</b>.</li>
-  <li>Tell the assistant: <i>&ldquo;The calibration files are in my Downloads folder. Put them where they belong.&rdquo;</i> It also puts aside any files that belong to somebody else's microphone.</li>
+  <li>Tell the assistant: <i>&ldquo;The calibration files are in my Downloads folder. Put them where they belong.&rdquo;</i></li>
 </ol>
 
 <h3>Step 5. Install Equalizer APO</h3>
