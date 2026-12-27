@@ -227,10 +227,29 @@
 <div class="note">The laptop's built-in microphone shares a clock with its speakers. That makes it a useful reference: it shows what the software reports when there is essentially no clock difference to correct.</div>
 
 <h2 id="start">3. Starting the software</h2>
-<p>The project folder contains its own Python environment in <code>.venv</code>. From a PowerShell window in the project folder:</p>
+<p>Open the speakercal folder and double-click <b>Start speakercal</b>. The program's window appears after a few seconds, or up to a minute the first time. File Explorer may show the file as <code>Start speakercal.bat</code>.</p>
+<h3 id="first-start">The first time</h3>
+<ol>
+  <li><b>If you downloaded a ZIP file,</b> right-click it and choose <b>Extract All</b> first. Put the folder where it is to stay, for example in Documents.</li>
+  <li>Double-click <b>Start speakercal</b>. A text window says what will be installed: Python 3.12 if you do not have it, and the packages the program uses, about 900 MB. Press <b>Y</b> to go ahead.</li>
+  <li>Wait. It takes several minutes, depending on your internet connection. It seems to stand still at &ldquo;Installing collected packages&rdquo;; leave the window open. Windows may ask for permission to install Python.</li>
+  <li>The program opens by itself. There is also a <b>speakercal</b> shortcut on your Desktop now. Use either one from then on.</li>
+</ol>
+<p>Nothing is played while it installs. To see what the program does without speakers or a microphone, press <b>Try it simulated</b> on Home.</p>
+<h3>If it does not start</h3>
+<div class="scroll"><table>
+  <tr><th>What you see</th><th>What to do</th></tr>
+  <tr><td>&ldquo;Windows protected your PC&rdquo;, or a security warning</td><td>Windows shows this for files that come from the internet. If you downloaded the folder from <b>github.com/scruff2/Speaker_Correction</b>, choose <b>More info</b> and <b>Run anyway</b>, or <b>Run</b>. Otherwise do not run it.</td></tr>
+  <tr><td>&ldquo;The rest of speakercal is not next to this file&rdquo;</td><td>It was opened inside the ZIP file. Extract the ZIP file first.</td></tr>
+  <tr><td>&ldquo;Python 3.12 could not be installed from here&rdquo;</td><td>Install it from the page that is shown, then double-click <b>Start speakercal</b> again.</td></tr>
+  <tr><td>&ldquo;The setup did not finish&rdquo;</td><td>Check the internet connection and the free space on the disk, and double-click it again. What is already installed is kept.</td></tr>
+  <tr><td>The Desktop shortcut stopped working</td><td>The folder was moved or renamed. Delete the shortcut. <b>Start speakercal</b> in the folder still works; to have a shortcut again, right-click that file and choose <b>Send to</b>, <b>Desktop</b>.</td></tr>
+  <tr><td>&ldquo;speakercal did not start&rdquo;</td><td>The lines above it give the reason. Copy them to whoever helps you, or to an <a href="#ai">AI assistant</a>.</td></tr>
+</table></div>
+<h3 id="command-line">From the command line</h3>
+<p>You need this only for the options below. In a PowerShell window in the speakercal folder:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.scope_ui</code></pre>
-<p>On the measuring laptop there is also a <b>speakercal</b> shortcut on the Desktop, which does the same without a console window. It can be pinned to the taskbar or the Start menu from its right-click menu. The shortcut points at this project folder, so it stops working if the folder is moved or renamed; the icon itself is <code>speakercal\speakercal.ico</code>, drawn by <code>tools\make_icon.py</code>.</p>
-<p>To open it without a console window from the command line, use <code>pythonw.exe</code> in place of <code>python.exe</code>. To open a saved capture directly:</p>
+<p>To open a saved capture directly:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.scope_ui --load "captures\sync_YYYYMMDD_HHMMSS.npz"</code></pre>
 <div class="scroll"><table>
   <tr><th>Option</th><th>Meaning</th></tr>
@@ -772,6 +791,7 @@
 <h2 id="files">12. Files and captures</h2>
 <div class="scroll"><table>
   <tr><th>Path</th><th>Contents</th></tr>
+  <tr><td><code>Start speakercal.bat</code>, <code>tools\ready.py</code></td><td>Starts the program, and installs what it needs the first time</td></tr>
   <tr><td><code>speakercal\scope_ui.py</code></td><td>The window with its pages, and the front panel under Instruments</td></tr>
   <tr><td><code>speakercal\home_ui.py</code>, <code>measure_ui.py</code></td><td>The pages Home, Set up and Place; Measure and Correct</td></tr>
   <tr><td><code>speakercal\listen_ui.py</code>, <code>apo_install.py</code></td><td>The Listen page, and installing a correction in Equalizer APO</td></tr>
@@ -1813,7 +1833,7 @@
 <p>The commands refuse to play until the assistant states that you agreed. The program cannot check that it asked you: that rests on the assistant.</p>
 
 <h3>Without the assistant, or beside it</h3>
-<p>Everything can also be done in the program's own window: see <a href="#home">Home and its pages</a>. Both work on the same sessions, so you can begin in one and go on in the other. One job is worth doing in the window before you measure, if the speakers can be moved: <a href="#live-response">Place</a> shows where they stand best.</p>
+<p>Everything can also be done in the program's own window: double-click <b>Start speakercal</b> in the folder, and see <a href="#home">Home and its pages</a>. Both work on the same sessions, so you can begin in one and go on in the other. One job is worth doing in the window before you measure, if the speakers can be moved: <a href="#live-response">Place</a> shows where they stand best.</p>
 <p>For the curious: the assistant's instructions are in <code>AGENTS.md</code>. To see what it sees, run <code>.venv/Scripts/python.exe -m speakercal.ai status</code>.</p>
 
 <h2 id="limits">20. Current limits</h2>

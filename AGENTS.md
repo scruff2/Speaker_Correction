@@ -29,6 +29,9 @@ set it up, do all of it and tell them in plain words what you are doing. Windows
 6. Offer a shortcut on the desktop to `.venv/Scripts/pythonw.exe -m speakercal.scope_ui`, starting in this folder, with the icon
    `speakercal/speakercal.ico`.
 
+The user can also do steps 1, 2 and 6 alone, and later open the window, by double-clicking `Start speakercal.bat`. It asks in its own
+window, so do not run it yourself.
+
 Then say what comes next: connect the speakers and the microphone, and "Measure my speakers".
 
 ## Operating it
@@ -105,6 +108,7 @@ way is two commands, `new --sim --dur 3` and `run --sim`: a few minutes, no soun
   `apo_install.py` and `apo_live.py` Equalizer APO, `sweep.py`, `correct.py` and `distortion.py` the signal processing.
 - Put a new job in a file without a window first, then give it a page and a command in `ai.py`. Say it in this file:
   a test checks that every command is named here.
+- `Start speakercal.bat` must keep its CRLF line endings; `tools/ready.py` tells it whether the packages are there.
 - Tests: `.venv/Scripts/python.exe -m pytest -q tests`. All of it takes many minutes in one process, so run the files that matter
   first. No test may play a sound, or touch the real settings or the real Equalizer APO.
 - The manual is built: change `docs/manual_src.html`, then run `tools/build_manual.py`. `tools/make_manual_images.py` redraws the pictures.
