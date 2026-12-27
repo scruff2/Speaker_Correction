@@ -54,9 +54,9 @@ The full description is in **`speakercal User Manual.html`** (open it in a brows
 ## Setup
 
 New to this, or nothing installed? Open this folder in Claude Code and say "Set this program up on my computer."
-Section 19 of the manual starts from an empty computer.
+Section 20 of the manual starts from an empty computer.
 
-Without an assistant: double-click **`Start speakercal.bat`**. The first time it installs Python 3.12 if needed, the
+Without an assistant: double-click **`Start speakercal.bat`**, and follow section 4 of the manual. The first time it installs Python 3.12 if needed, the
 packages (about 900 MB) and a Desktop shortcut, after asking. From a ZIP file, extract it first.
 
 Or by hand, with Python 3.12, from a PowerShell window in this folder:

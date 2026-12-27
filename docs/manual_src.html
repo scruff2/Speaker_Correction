@@ -81,6 +81,9 @@
   .d-ldig { fill: var(--c-digital); } .d-lspk { fill: var(--c-spk); } .d-lair { fill: var(--c-air); }
   .d-l { font-size: 12px; font-weight: 600; }
   .d-n { stroke: var(--muted); }
+  svg a { text-decoration: none; } svg a:hover rect.d-block, svg a:focus rect.d-block { stroke: var(--accent); stroke-width: 2; }
+  .f-b { fill: var(--text); }
+  .f-o { stroke: var(--muted); }
   @media print { nav { display: none; } .wrap { display: block; } h2 { break-after: avoid; } figure { break-inside: avoid; } }
 </style>
 </head>
@@ -93,6 +96,7 @@
     <li><a href="#overview">Overview</a></li>
     <li><a href="#hardware">Hardware setup and data flow</a></li>
     <li><a href="#start">Starting the software</a></li>
+    <li><a href="#by-hand">Measuring your speakers without an assistant</a></li>
     <li><a href="#tour">Instruments: front panel tour</a></li>
     <li><a href="#controls">Controls</a></li>
     <li><a href="#running">Running a measurement</a></li>
@@ -116,20 +120,20 @@
 <main>
 <h1>speakercal user manual</h1>
 <p class="lead">Loudspeaker measurement and correction with a USB microphone and no shared clock: clock synchronization, comparison of a played song with its recording, analysis of what differs, and a linear correction, behind an oscilloscope-style front panel.</p>
-<p class="note"><b>New here, or nothing installed yet?</b> Go to <a href="#ai">Start with an AI assistant</a>. It begins with an empty computer and ends with corrected speakers, and the assistant does the installing. The rest of this manual is for running the program yourself, and for looking things up.</p>
+<p class="note"><b>New here, or nothing installed yet?</b> Go to <a href="#ai">Start with an AI assistant</a>. It begins with an empty computer and ends with corrected speakers, and the assistant does the installing. To do it yourself, <a href="#by-hand">section 4</a> has every step, with a diagram. The rest of this manual is for looking things up.</p>
 <div class="scroll"><table>
   <tr><th>To do this</th><th>Use</th><th>Read</th></tr>
-  <tr><td>Go from a pair of speakers to a correction, one page after the other</td><td>Home</td><td><a href="#home">Home and its pages</a></td></tr>
-  <tr><td>Check that a microphone's clock is good enough to measure with</td><td>Clock synchronization mode</td><td>Sections 4 to 9, and 13</td></tr>
+  <tr><td>Go from a pair of speakers to a correction, one page after the other</td><td>Home</td><td><a href="#by-hand">Section 4</a></td></tr>
+  <tr><td>Check that a microphone's clock is good enough to measure with</td><td>Clock synchronization mode</td><td>Sections 5 to 10, and 14</td></tr>
   <tr><td>Play a song and see how closely the recording follows it</td><td>Music run mode</td><td><a href="#music-run">Making a music run</a></td></tr>
   <tr><td>Find out how much of the difference is room, noise or possible distortion</td><td>Music run mode, two passes</td><td><a href="#music-split">Splitting the residual</a></td></tr>
   <tr><td>Flatten the frequency response and write a corrected copy of a song</td><td>Music run mode, Correction group</td><td><a href="#music-correct">Applying a correction</a></td></tr>
-  <tr><td>See the speaker without the room, find reflections, or measure harmonic distortion</td><td>Sweep mode</td><td><a href="#sweep">Section 16</a></td></tr>
+  <tr><td>See the speaker without the room, find reflections, or measure harmonic distortion</td><td>Sweep mode</td><td><a href="#sweep">Section 17</a></td></tr>
   <tr><td>Lay measurements over each other, or exchange them with REW</td><td>Compare measurements</td><td><a href="#compare">Comparing measurements, and REW</a></td></tr>
   <tr><td>See which frequencies ring in the room, and whether panels helped</td><td>Decay</td><td><a href="#decay">Decay and reverberation time</a></td></tr>
-  <tr><td>Measure both speakers from start to finish, with a before-and-after report</td><td>Guided session</td><td><a href="#guided">Section 18</a></td></tr>
-  <tr><td>Have an AI assistant run it and explain the results</td><td>Commands of its own</td><td><a href="#ai">Section 19</a></td></tr>
-  <tr><td>Measure a speaker's own distortion and take it out of a song beforehand</td><td>Distortion test</td><td><a href="#distortion">Section 17</a></td></tr>
+  <tr><td>Measure both speakers from start to finish, with a before-and-after report</td><td>Guided session</td><td><a href="#guided">Section 19</a></td></tr>
+  <tr><td>Have an AI assistant run it and explain the results</td><td>Commands of its own</td><td><a href="#ai">Section 20</a></td></tr>
+  <tr><td>Measure a speaker's own distortion and take it out of a song beforehand</td><td>Distortion test</td><td><a href="#distortion">Section 18</a></td></tr>
 </table></div>
 
 <h2 id="overview">1. Overview</h2>
@@ -271,11 +275,11 @@
   <tr><td>Measure (Ctrl+4)</td><td>The clock check, the distortion of each speaker and five places at the seat.</td></tr>
   <tr><td>Correct (Ctrl+5)</td><td>Makes the corrections, then measures before and after.</td></tr>
   <tr><td>Listen (Ctrl+6)</td><td>Installs the correction and switches it in and out while music plays. See <a href="#listen-page">below</a>.</td></tr>
-  <tr><td>Instruments (Ctrl+7)</td><td>The full front panel, with every control and readout. See <a href="#tour">section 4</a>.</td></tr>
+  <tr><td>Instruments (Ctrl+7)</td><td>The full front panel, with every control and readout. See <a href="#tour">section 5</a>.</td></tr>
 </table></div>
 <p>The strip at the top shows what is connected on every page. Green is in order, amber is worth a look, red has to be put right before measuring. A click opens Set up, or the level check for the volume.</p>
 <h3 id="setup-page">Set up</h3>
-<figure><img src="images/setup.png" alt="The Set up page with everything in order"><figcaption>Set up with everything in order.</figcaption></figure>
+<figure><img src="images/setup.png" alt="The Set up page with everything in order"><figcaption>Set up with everything in order. The computer plays through a receiver here, with the speakers connected to it.</figcaption></figure>
 <ul>
   <li><b>What you choose is remembered.</b> A device that is missing next time is reported as not connected, and nothing is taken in its place. Switch it on or plug it in and press <b>Look again</b>.</li>
   <li><b>The laptop's own microphone is refused,</b> and so is any other that is not the UMIK-1. A sweep recorded with one looks like any other sweep, but the microphone's errors would go into the corrections.</li>
@@ -310,7 +314,121 @@
   <li><b>Keep the room quiet and the microphone still</b> for the roughly 12 seconds a default run takes.</li>
 </ul>
 
-<h2 id="tour">4. Instruments: front panel tour</h2>
+<h2 id="by-hand">4. Measuring your speakers without an assistant</h2>
+<p>Everything from an empty computer to corrected speakers, done by you in the program's window. You need a UMIK-1 microphone and a stand for it, two speakers the computer can play through, and a quiet room: see <a href="#ai-need">What you need</a>. Without the distortion test there are 3 to 4 minutes of sound, or about 7 with it, besides setting the volume and placing the speakers. Tell the others in the house: it plays chirps and rising tones.</p>
+<p>The <b>Continue</b> button on Home always goes to the next step, so you cannot lose your way. It plays nothing by itself; a button that does says <b>plays sound</b>.</p>
+<figure style="max-width:820px">
+<svg viewBox="0 0 752 908" role="img" aria-labelledby="flT flD" style="width:100%;height:auto">
+  <title id="flT">From a pair of speakers to a correction, step by step</title>
+  <desc id="flD">Once: start speakercal, add the microphone's calibration files, install Equalizer APO. Set up: choose the devices and set the volume; if anything is red, put it right and look again. Place, which can be skipped: move the speakers to where the bass is most even. Measure: clock check, distortion, which can be skipped, and five places at the seat; a step that is not good is measured again. Correct: make the corrections and measure before and after; if they do not help, measure again. Listen: install the correction and compare.</desc>
+  <defs><marker id="a-f" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M2 1L8 5L2 9" fill="none" class="d-n" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+  <rect class="d-cont" x="8" y="44" width="736" height="100" rx="12"/><text class="d-t" x="24" y="99">Once</text>
+  <rect class="d-cont" x="8" y="172" width="736" height="130" rx="12"/><text class="d-t" x="24" y="227">Set up</text>
+  <rect class="d-cont" x="8" y="330" width="736" height="100" rx="12"/><text class="d-t" x="24" y="385">Place</text>
+  <rect class="d-cont" x="8" y="458" width="736" height="184" rx="12"/><text class="d-t" x="24" y="513">Measure</text>
+  <rect class="d-cont" x="8" y="670" width="736" height="100" rx="12"/><text class="d-t" x="24" y="725">Correct</text>
+  <rect class="d-cont" x="8" y="798" width="736" height="100" rx="12"/><text class="d-t" x="24" y="853">Listen</text>
+  <rect class="d-lspk" x="16" y="10" width="5" height="20"/><text class="d-s" x="28" y="25">you do it</text><rect class="d-ldig" x="106" y="10" width="5" height="20"/><text class="d-s" x="118" y="25">the program does it</text><text class="d-s" x="254" y="25">&#9835; you will hear this</text><rect class="d-block f-o" x="396" y="10" width="28" height="20" rx="4" stroke-dasharray="5 4"/><text class="d-s" x="432" y="25">can be skipped</text>
+  <a href="#by-hand-once"><rect class="d-block" x="128" y="58" width="176" height="72" rx="6"/><rect class="d-lspk" x="128" y="64" width="5" height="30"/><rect class="d-ldig" x="128" y="94" width="5" height="30"/><text class="d-t f-l" x="142" y="80">Start speakercal</text><text class="d-s" x="142" y="100">double-click; it installs</text><text class="d-s" x="142" y="117">what it needs</text></a>
+  <a href="#by-hand-once"><rect class="d-block" x="326" y="58" width="176" height="72" rx="6"/><rect class="d-lspk" x="326" y="64" width="5" height="60"/><text class="d-t f-l" x="340" y="80">Calibration files</text><text class="d-s" x="340" y="100">of your own microphone,</text><text class="d-s" x="340" y="117">from miniDSP</text></a>
+  <a href="#by-hand-once"><rect class="d-block" x="524" y="58" width="176" height="72" rx="6"/><rect class="d-lspk" x="524" y="64" width="5" height="60"/><text class="d-t f-l" x="538" y="80">Equalizer APO</text><text class="d-s" x="538" y="100">install, tick receiver or</text><text class="d-s" x="538" y="117">speakers, restart</text></a>
+  <path class="d-n" d="M304 94 H323" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <path class="d-n" d="M502 94 H521" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <path class="d-n" d="M612 130 V158 H216 V183" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <a href="#by-hand-setup"><rect class="d-block" x="128" y="186" width="176" height="72" rx="6"/><rect class="d-lspk" x="128" y="192" width="5" height="60"/><text class="d-t f-l" x="142" y="208">Choose the devices</text><text class="d-s" x="142" y="228">receiver or speakers, and mic</text></a>
+  <a href="#by-hand-setup"><rect class="d-block" x="326" y="186" width="176" height="72" rx="6"/><rect class="d-lspk" x="326" y="192" width="5" height="30"/><rect class="d-ldig" x="326" y="222" width="5" height="30"/><text class="d-t f-l" x="340" y="208">Set the volume</text><text class="d-s" x="340" y="228">with Level check</text><text class="d-s" x="340" y="245">&#9835; noise, until it is right</text></a>
+  <path class="d-block f-q" d="M524 222 L612 188 L700 222 L612 256 Z"/><text class="d-t f-a" x="612" y="227" text-anchor="middle">Anything red?</text>
+  <path class="d-n" d="M304 222 H323" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <path class="d-n" d="M502 222 H521" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <path class="d-n" d="M612 256 V282 H216 V261" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <text class="d-s f-b" x="414" y="277" text-anchor="middle">yes: put it right, then Look again</text>
+  <path class="d-n" d="M700 222 H724 V316 H216 V341" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <text class="d-s f-b" x="721" y="216" text-anchor="end">no</text>
+  <a href="#by-hand-place"><rect class="d-block f-o" x="128" y="344" width="194" height="72" rx="6" stroke-dasharray="5 4"/><rect class="d-lspk" x="128" y="350" width="5" height="30"/><rect class="d-ldig" x="128" y="380" width="5" height="30"/><text class="d-t f-l" x="142" y="366">Place the speakers</text><text class="d-s" x="142" y="386">where the bass is most even</text><text class="d-s" x="142" y="403">&#9835; noise, as long as you like</text></a>
+  <text class="d-s f-b" x="350" y="376" text-anchor="start">Worth doing if your speakers can be moved.</text>
+  <text class="d-s f-b" x="350" y="394" text-anchor="start">If they cannot, press Skip.</text>
+  <path class="d-n" d="M216 416 V469" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <a href="#by-hand-measure"><rect class="d-block" x="128" y="472" width="176" height="72" rx="6"/><rect class="d-lspk" x="128" y="478" width="5" height="30"/><rect class="d-ldig" x="128" y="508" width="5" height="30"/><text class="d-t f-l" x="142" y="494">Clock check</text><text class="d-s" x="142" y="514">microphone at the seat</text><text class="d-s" x="142" y="531">&#9835; chirps and a tone, 14 s</text></a>
+  <a href="#by-hand-measure"><rect class="d-block f-o" x="326" y="472" width="176" height="72" rx="6" stroke-dasharray="5 4"/><rect class="d-lspk" x="326" y="478" width="5" height="30"/><rect class="d-ldig" x="326" y="508" width="5" height="30"/><text class="d-t f-l" x="340" y="494">Distortion</text><text class="d-s" x="340" y="514">microphone at each speaker</text><text class="d-s" x="340" y="531">&#9835; 2 minutes for each</text></a>
+  <a href="#by-hand-measure"><rect class="d-block" x="524" y="472" width="176" height="72" rx="6"/><rect class="d-lspk" x="524" y="478" width="5" height="30"/><rect class="d-ldig" x="524" y="508" width="5" height="30"/><text class="d-t f-l" x="538" y="494">Five places</text><text class="d-s" x="538" y="514">microphone around the seat</text><text class="d-s" x="538" y="531">&#9835; 27 s at each</text></a>
+  <path class="d-n" d="M304 508 H323" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <path class="d-n" d="M502 508 H521" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <path class="d-n" d="M612 544 V561" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <path class="d-block f-q" d="M524 598 L612 564 L700 598 L612 632 Z"/><text class="d-t f-a" x="612" y="603" text-anchor="middle">Good?</text>
+  <text class="d-s f-b" x="142" y="594" text-anchor="start">The verdict comes after every step, in one line:</text>
+  <text class="d-s f-b" x="142" y="612" text-anchor="start">green, amber or red, with the reason.</text>
+  <path class="d-n" d="M700 598 H724 V508 H703" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <text class="d-s f-b" x="721" y="592" text-anchor="end">no</text>
+  <text class="d-s f-b" x="718" y="630" text-anchor="end">measure again</text>
+  <path class="d-n" d="M612 632 V656 H216 V681" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <text class="d-s f-b" x="604" y="650" text-anchor="end">yes</text>
+  <a href="#by-hand-correct"><rect class="d-block" x="128" y="684" width="176" height="72" rx="6"/><rect class="d-ldig" x="128" y="690" width="5" height="60"/><text class="d-t f-l" x="142" y="706">Make the corrections</text><text class="d-s" x="142" y="726">one for each speaker</text><text class="d-s" x="142" y="743">no sound</text></a>
+  <a href="#by-hand-correct"><rect class="d-block" x="326" y="684" width="176" height="72" rx="6"/><rect class="d-lspk" x="326" y="690" width="5" height="30"/><rect class="d-ldig" x="326" y="720" width="5" height="30"/><text class="d-t f-l" x="340" y="706">Before and after</text><text class="d-s" x="340" y="726">microphone at a new place</text><text class="d-s" x="340" y="743">&#9835; 54 s</text></a>
+  <path class="d-block f-q" d="M524 720 L612 686 L700 720 L612 754 Z"/><text class="d-t f-a" x="612" y="725" text-anchor="middle">Does it help?</text>
+  <path class="d-n" d="M304 720 H323" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <path class="d-n" d="M502 720 H521" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <path class="d-n" d="M700 720 H724 V598" fill="none" stroke-width="1.6"/>
+  <text class="d-s f-b" x="721" y="714" text-anchor="end">no</text>
+  <path class="d-n" d="M612 754 V784 H216 V809" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <text class="d-s f-b" x="604" y="779" text-anchor="end">yes</text>
+  <a href="#by-hand-listen"><rect class="d-block" x="128" y="812" width="176" height="72" rx="6"/><rect class="d-lspk" x="128" y="818" width="5" height="30"/><rect class="d-ldig" x="128" y="848" width="5" height="30"/><text class="d-t f-l" x="142" y="834">Install the correction</text><text class="d-s" x="142" y="854">the program asks first</text></a>
+  <a href="#by-hand-listen"><rect class="d-block" x="326" y="812" width="176" height="72" rx="6"/><rect class="d-lspk" x="326" y="818" width="5" height="60"/><text class="d-t f-l" x="340" y="834">Compare</text><text class="d-s" x="340" y="854">play music you know,</text><text class="d-s" x="340" y="871">switch it on and off</text></a>
+  <path class="d-n" d="M304 848 H323" fill="none" stroke-width="1.6" marker-end="url(#a-f)"/>
+  <text class="d-s f-b" x="528" y="844" text-anchor="start">It stays on until you</text>
+  <text class="d-s f-b" x="528" y="862" text-anchor="start">switch it off.</text>
+</svg>
+<figcaption>The whole way. The names at the left are the pages of the program, after the first line. A click on a box goes to its explanation below.</figcaption></figure>
+<p class="note"><b>To see it all first,</b> press <b>Try it simulated</b> on Home. It goes through the same steps with pretend speakers, without a sound or a microphone.</p>
+
+<h3 id="by-hand-once">Once: get ready</h3>
+<ol>
+  <li><b>Start speakercal:</b> double-click <b>Start speakercal</b> in its folder. The first time it installs what it needs: see <a href="#first-start">The first time</a>.</li>
+  <li><b>Calibration files:</b> on miniDSP's website, enter the serial number that is printed on your UMIK-1 and download both files, the normal one and the one for 90 degrees. Put them in the <code>Microphone</code> folder inside the speakercal folder, and restart the program if it was open. Files of another microphone put errors into the correction, and the program cannot tell.</li>
+  <li><b>Equalizer APO:</b> this free program plays the correction. Switch the speakers on, install it from its page on SourceForge, tick your receiver or speakers in its Device Selector, the same device you will choose under Set up, and restart the computer. You can also do this after measuring.</li>
+</ol>
+
+<h3 id="by-hand-setup">Set up</h3>
+<ol>
+  <li>Switch the speakers on, plug the microphone in, and put it on its stand where your head is when you listen.</li>
+  <li>On the <b>Set up</b> page, under <b>Plays through</b>, choose the device your speakers are connected to, such as a receiver. The computer cannot see the speakers behind it. Windows calls every such device &ldquo;Speakers&rdquo;, for example &ldquo;Speakers (Outlaw RR2160 USB)&rdquo;. Bluetooth and USB speakers appear under their own name.</li>
+  <li>Under <b>Microphone</b> choose the UMIK-1. Under Calibration your own file should appear.</li>
+  <li>Turn the volume low, press <b>Level check...</b> and then START. After a second of silence, noise comes up. Turn the volume up to the loudest you normally listen at. If the line below then reads Good, press STOP. If it asks for more, first try to make the room quieter.</li>
+  <li><b>Red has to be put right</b> before you can measure: connect what is missing and press <b>Look again</b>. Amber is worth reading. Then press the green button.</li>
+</ol>
+<p>From here on, leave the volume alone unless a step tells you to change it.</p>
+
+<h3 id="by-hand-place">Place: can be skipped</h3>
+<p>Moving a speaker can remove a dip in the bass that a correction should not fill. The page plays a steady noise and shows one figure, the bass unevenness: lower is better. Press <b>Space</b> to keep a position, move one speaker by 20 to 40 cm, and press Space again. Leave the speakers at the best one. <a href="#live-response">More about it</a>.</p>
+
+<h3 id="by-hand-measure">Measure</h3>
+<p>The page says where the microphone goes next and what you will hear. Put it there, step away, press the green button, and keep still and quiet.</p>
+<ol>
+  <li><b>Clock check:</b> the microphone at the seat.</li>
+  <li><b>Distortion:</b> press <b>Skip</b> twice the first time, once for each speaker. Its result is used only for <a href="#correct-songs">corrected copies of songs</a>. If you do it, the microphone goes 30 cm in front of each speaker, and the volume 10 dB up and back down again afterwards. The page says when.</li>
+  <li><b>Five places:</b> the microphone goes to places 1 to 5 of this drawing, always <b>pointing at the ceiling</b>. Within a few centimetres is good enough.</li>
+</ol>
+<figure>
+<svg viewBox="0 0 760 350" role="img" aria-label="The same drawing of the microphone's places as in the section about the AI assistant" style="width:100%;height:auto"><use href="#mic-places"/></svg>
+<figcaption>Places 1 to 5 are for Measure, 6 for the check that follows. All distances are from place 1.</figcaption></figure>
+<p>After each step the verdict appears at the top right. If it is red, or amber for a reason you can remove, press <b>Measure again</b>. The usual reasons are too much noise in the room, too low a volume, or a microphone that was not moved.</p>
+
+<h3 id="by-hand-correct">Correct</h3>
+<ol>
+  <li>Press <b>Make the corrections</b>. It makes no sound and takes a moment.</li>
+  <li>Put the microphone at place 6, still pointing at the ceiling, and press <b>Measure before and after</b>. Each speaker plays plain, then corrected.</li>
+  <li><b>Read the unevenness,</b> in dB, before and after. Lower is better: about 1 is very even, 3 is usual in a room. The verdict should be <b>The corrections help</b>.</li>
+</ol>
+<p>If it reads <b>A correction does not help here</b>, do not install it. Measure the five places again, with more care for where the microphone stands, and make the corrections again.</p>
+
+<h3 id="by-hand-listen">Listen</h3>
+<ol>
+  <li>Press <b>Install and switch on...</b>. It shows what will be changed, and asks before it does it.</li>
+  <li>Play music you know, from any program that does not use exclusive mode.</li>
+  <li>Press <b>Space</b>, or the large button, to switch between corrected and uncorrected. Both are equally loud, so what you hear is the difference in tone.</li>
+</ol>
+<p>The correction stays on for everything Windows plays through these speakers, also after a restart, until you switch it off. <b>Report</b> on Home makes a page with the curves before and after. If the sound does not change, read the lines in amber on this page: they say why.</p>
+
+<h2 id="tour">5. Instruments: front panel tour</h2>
 <p>Everything in this section is on the <b>Instruments</b> page (Ctrl+7).</p>
 <figure>
   <div class="tour">
@@ -337,7 +455,7 @@
   <figcaption>The front panel in clock synchronization mode after a real acquisition: the left LRS+ through the receiver. The window is drawn taller than it opens, so that every group shows.</figcaption>
 </figure>
 <ol class="keyed">
-  <li><b>Mode.</b> Clock synchronization (this section), Music run (section 15) or Sweep (section 16). The Devices group is shared; everything below it, the plots and the readouts change with the mode.</li>
+  <li><b>Mode.</b> Clock synchronization (this section), Music run (section 16) or Sweep (section 17). The Devices group is shared; everything below it, the plots and the readouts change with the mode.</li>
   <li><b>Devices.</b> Output device, output channel, input device, and exclusive mode. Below them, <a href="#level-check">Level check</a>.</li>
   <li><b>Stimulus.</b> Sample rate, number and spacing of markers, tone frequency and levels.</li>
   <li><b>Acquire.</b> SINGLE plays and records. Simulated chain needs no hardware. Load capture reopens a saved run.</li>
@@ -350,14 +468,14 @@
   <li><b>Spectrum.</b> The first tone segment of CH2 in dBFS on a logarithmic frequency axis.</li>
   <li><b>Graph controls.</b> Cursors, zoom, limits and pictures for the plot chosen in the list, with a table of what its traces read at the cursors. See <a href="#graph-bar">The controls under the graphs</a>.</li>
   <li><b>Clock readouts.</b> Drift, start offset, residual, discontinuities, markers found, marker signal-to-noise ratio.</li>
-  <li><b>Stream integrity.</b> Whether the audio arrived unbroken. See <a href="#theory">section 10</a>.</li>
-  <li><b>Tone phase span.</b> Peak-to-peak phase change of the test tone over the run, computed three ways: with only the start offset removed (no drift correction), with the linear clock fit, and with the piecewise map through the markers. These are the same three options as the Display selector, described in section 5, and the three traces in the tone phase plot.</li>
+  <li><b>Stream integrity.</b> Whether the audio arrived unbroken. See <a href="#theory">section 11</a>.</li>
+  <li><b>Tone phase span.</b> Peak-to-peak phase change of the test tone over the run, computed three ways: with only the start offset removed (no drift correction), with the linear clock fit, and with the piecewise map through the markers. These are the same three options as the Display selector, described in section 6, and the three traces in the tone phase plot.</li>
   <li><b>Levels.</b> Recording peak, noise floor, tone level, and a clipping flag.</li>
   <li><b>Streams.</b> Sample rates, exclusive or shared mode, overrun and underrun counts, and the data source.</li>
   <li><b>Cursors.</b> Positions of A and B on the main traces, their difference &Delta;t, and 1/&Delta;t.</li>
 </ol>
 
-<h2 id="controls">5. Controls</h2>
+<h2 id="controls">6. Controls</h2>
 <div class="side">
   <figure style="margin-top:0"><img src="images/panel_controls.png" alt="The control panel on the left of the window"><figcaption>Control panel.</figcaption></figure>
   <div>
@@ -376,7 +494,7 @@
       <tr><th>Control</th><th>Range</th><th>Meaning</th></tr>
       <tr><td>Sample rate</td><td>48000, 44100, 96000</td><td>Playback rate. The recording rate may differ; the software handles the ratio.</td></tr>
       <tr><td>Markers</td><td>3 to 600</td><td>Number of marker chirps. More markers give a longer run and a better drift estimate.</td></tr>
-      <tr><td>Marker spacing</td><td>0.6 to 10 s</td><td>Nominal time between marker starts. Each marker is then moved later by its own amount, up to 40 ms, so that no two sit at the same point of the audio buffer rhythm (see Stream integrity in section 8). Shorter spacing follows faster clock wander. Below about 0.85 s the tone segments are too short for the tone measurements, and the verdict then rests on the markers alone.</td></tr>
+      <tr><td>Marker spacing</td><td>0.6 to 10 s</td><td>Nominal time between marker starts. Each marker is then moved later by its own amount, up to 40 ms, so that no two sit at the same point of the audio buffer rhythm (see Stream integrity in section 9). Shorter spacing follows faster clock wander. Below about 0.85 s the tone segments are too short for the tone measurements, and the verdict then rests on the markers alone.</td></tr>
       <tr><td>Tone</td><td>50 to 10000 Hz</td><td>Frequency of the tone played between markers. The default is 997 Hz: unlike 1 kHz it does not repeat in step with any audio buffer, so a repeated buffer cannot hide in it.</td></tr>
       <tr><td>Tone level</td><td>&minus;60 to &minus;3 dBFS</td><td>Peak level of the tone.</td></tr>
       <tr><td>Marker level</td><td>&minus;60 to &minus;3 dBFS</td><td>Peak level of the marker chirps.</td></tr>
@@ -433,7 +551,7 @@
   <li><b>New data starts afresh:</b> the zoom steps before it cannot be undone. The cursors stay where they are, except on the main traces.</li>
 </ul>
 
-<h2 id="running">6. Running a measurement</h2>
+<h2 id="running">7. Running a measurement</h2>
 <h3>A first run with no hardware</h3>
 <ol>
   <li>Set the drift box beside <b>Simulated chain</b> to a value such as 35 ppm.</li>
@@ -455,9 +573,9 @@
   <tr><td>Clipping</td><td>none</td><td>Lower the volume or the microphone gain and repeat. A clipped run is not usable.</td></tr>
   <tr><td>Over / underruns</td><td>0 / 0</td><td>Close other audio programs and repeat.</td></tr>
   <tr><td>Discontinuities</td><td>0</td><td>Samples were dropped or inserted. Repeat the run; see the dropout example below.</td></tr>
-  <tr><td>Audio intact</td><td>PASS in green</td><td>The playback stream is losing or repeating audio. Nothing measured through it can be trusted, however good the timing figures look. See Stream integrity in section 8.</td></tr>
+  <tr><td>Audio intact</td><td>PASS in green</td><td>The playback stream is losing or repeating audio. Nothing measured through it can be trusted, however good the timing figures look. See Stream integrity in section 9.</td></tr>
   <tr><td>Mode out / in</td><td>exclusive / exclusive</td><td>Shared appears only if WASAPI exclusive was unticked. In shared mode the signal passes through the Windows mixer.</td></tr>
-  <tr><td>Residual rms</td><td>Green, under 5 &micro;s</td><td>The recording device's clock is jittering. See section 13.</td></tr>
+  <tr><td>Residual rms</td><td>Green, under 5 &micro;s</td><td>The recording device's clock is jittering. See section 14.</td></tr>
 </table></div>
 
 <h3 id="level-check">Setting the volume: the Level check window</h3>
@@ -529,7 +647,7 @@
 </ul>
 <p class="note"><b>So far it has been tried in simulation only.</b> There it was within 0.2 dB rms of the true response, with clocks 340 ppm apart and a sample lost. In 18 simulated rooms, putting the microphone back 1 cm off changed the unevenness by less than 0.2 dB, and 3 cm off by 0.2 dB as a rule and 0.5 at most. Moving the speaker 20 to 40 cm changed it by about 1 dB, and by up to 3.</p>
 
-<h2 id="plots">7. Reading the plots</h2>
+<h2 id="plots">8. Reading the plots</h2>
 <h3>Main traces</h3>
 <figure><img src="images/wave_fifine.png" alt="Main trace plot showing the whole run"><figcaption>The whole run. The tall narrow bursts are marker chirps; the blocks between them are tone segments. Thin grey vertical lines mark where each marker starts.</figcaption></figure>
 <p>The time axis is the playback clock. CH2 has been resampled onto it, so a feature of CH1 and the microphone's response to it sit at the same time. CH2 is not expected to overlay CH1 exactly: the speaker, the air path and the microphone change the amplitude and phase at each frequency. What matters is that this relationship stays the same from the first marker to the last.</p>
@@ -587,7 +705,7 @@
 <figure style="max-width:560px"><img src="images/fft_fifine.png" alt="Spectrum of the first tone segment"><figcaption>Spectrum of the first tone segment, Hann window, in dBFS.</figcaption></figure>
 <p>The tall line is the test tone. Lines at its multiples are harmonic distortion from the speaker and microphone together. Low-frequency lines are usually mains hum, fans or room noise. The broad floor is the noise of the microphone and room. This view is a quick health check; calibrated distortion measurement is a later module.</p>
 
-<h2 id="readouts">8. Measurement readouts</h2>
+<h2 id="readouts">9. Measurement readouts</h2>
 <div class="side">
   <figure style="margin-top:0"><img src="images/panel_measure.png" alt="The measurement panel on the right of the window"><figcaption>Measurement panel.</figcaption></figure>
   <div class="scroll"><table>
@@ -614,13 +732,13 @@
   </table></div>
 </div>
 
-<h2 id="examples">9. Worked examples</h2>
+<h2 id="examples">10. Worked examples</h2>
 <h3>Simulated chain at +35 ppm</h3>
 <figure><img src="images/full_sim.png" alt="Front panel showing a simulated run"><figcaption>The simulator returns exactly the drift that was set, with a residual of 0.01 &micro;s. This is the reference for a correct result.</figcaption></figure>
 <h3>Devices that share a clock</h3>
 <figure><img src="images/full_builtin.png" alt="Front panel showing the built-in microphone capture"><figcaption>Laptop speakers recorded by the laptop's own microphone: drift &minus;0.02 ppm, residual 0.13 &micro;s rms. This shows the precision of the method on real hardware and a real acoustic path.</figcaption></figure>
 <h3>A recording device with a jittery clock</h3>
-<p>The first figure in section 4 is this case. In its first session the fifine microphone gave a drift of &minus;31 ppm on one run and &minus;21 ppm on the next, with a residual of 24 to 34 &micro;s rms. The marker overlay spreads sideways and the tone phase wanders by about 30&deg; even after correction. The piecewise method barely improves on the linear fit, which says the jitter is faster than the 1 s marker spacing. A recording in this state is fine for developing software but not for measurements that depend on phase.</p>
+<p>The first figure in section 5 is this case. In its first session the fifine microphone gave a drift of &minus;31 ppm on one run and &minus;21 ppm on the next, with a residual of 24 to 34 &micro;s rms. The marker overlay spreads sideways and the tone phase wanders by about 30&deg; even after correction. The piecewise method barely improves on the linear fit, which says the jitter is faster than the 1 s marker spacing. A recording in this state is fine for developing software but not for measurements that depend on phase.</p>
 <div class="warn"><b>The same microphone can behave differently from one session to the next.</b> Later the same day, after the microphone had been reconnected to the same USB port, three runs gave a drift of +0.01 to +0.03 ppm and a residual of 0.06 to 0.10 &micro;s rms, as good as the built-in microphone. The cause of the earlier jitter was not identified. Treat clock quality as something to check at the start of every session, not as a fixed property of a device, and reconnect the microphone if the residual is high.</div>
 <h3>Dropped samples</h3>
 <div class="pair">
@@ -629,7 +747,7 @@
 </div>
 <p>The software splits the run at the break and fits one shared rate with a separate offset on each side, so the residuals stay small and the linear-fit tone phase stays flat. The piecewise trace shows a spike in the affected interval, because a straight line between the two markers either side of a break is wrong there. Data inside a flagged interval should be discarded.</p>
 
-<h2 id="theory">10. How it works</h2>
+<h2 id="theory">11. How it works</h2>
 <h3>The stimulus schedule</h3>
 <div class="scroll"><table>
   <tr><th>Element</th><th>Default</th></tr>
@@ -655,7 +773,7 @@
   <tr><td>Fixed stream, new check</td><td>2.5 &micro;s</td><td>0.999</td><td>1.9%</td><td>PASS</td></tr>
 </table></div>
 <figure><img src="images/full_integrity.png" alt="Clock check on the receiver with the Stream integrity group"><figcaption>The clock check on the left LRS+ through the receiver, with the fixed stream. The Stream integrity group, below Clock in the right-hand panel, reads PASS. Tone wobble is amber: something in the room moved during the last two seconds, which is visible as the bulge in the last tone segment of the trace.</figcaption></figure>
-<p>The built-in microphone's picture in section 9 was made before this group and the controls under the graphs were added, and does not show them.</p>
+<p>The built-in microphone's picture in section 10 was made before this group and the controls under the graphs were added, and does not show them.</p>
 <p>Captures made before this change keep their regular markers and 1 kHz tone when loaded. Their Marker match readout is marked "not staggered", and only the tone can reveal a fault in them.</p>
 <h3>Finding the markers</h3>
 <ol>
@@ -673,7 +791,7 @@
 <h3>Independent check</h3>
 <p>The tone phase is computed from the re-timed recording by correlating each tone segment with a complex exponential referenced to the absolute sample index. It uses none of the marker results, so a flat phase trace confirms the clock fit.</p>
 
-<h2 id="cli">11. Command line</h2>
+<h2 id="cli">12. Command line</h2>
 <p>Everything the front panel does is also available without it.</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli devices
 &amp; ".\.venv\Scripts\python.exe" -m speakercal.cli sync --sim --ppm 35
@@ -691,19 +809,19 @@
   <tr><td><code>--json</code></td><td>off</td><td>Also print the summary as JSON</td></tr>
 </table></div>
 <h3>Music test run</h3>
-<p>This plays an excerpt of a WAV file, records it, and measures how much of the recording is a linear copy of the music. It is the command-line form of the Music run mode described in section 15.</p>
+<p>This plays an excerpt of a WAV file, records it, and measures how much of the recording is a linear copy of the music. It is the command-line form of the Music run mode described in section 16.</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli music --file "C:\path\to\song.wav" --start 30 --dur 30</code></pre>
 <p>Three marker chirps are played before the excerpt and three after. Nothing is added inside the music. The excerpt is mixed to mono, resampled to the playback rate if necessary, and scaled so its largest peak is at the <code>--peak</code> level (default &minus;1 dBFS).</p>
 <div class="scroll"><table>
   <tr><th>Reported value</th><th>Meaning</th></tr>
   <tr><td>Clock drift, from the music</td><td>The drift rate found by tracking the delay of the recording against the played music in one-second windows (GCC-PHAT).</td></tr>
   <tr><td>Breaks found in the music</td><td>Places where the delay steps by half a sample or more, which means samples were dropped or inserted. Each break is corrected, and about 1.4 s around it is excluded from the statistics.</td></tr>
-  <tr><td>Slow timing wander</td><td>Slow drift of the delay about the constant-rate line, and whether it was followed and removed. See section 15.</td></tr>
+  <tr><td>Slow timing wander</td><td>Slow drift of the delay about the constant-rate line, and whether it was followed and removed. See section 16.</td></tr>
   <tr><td>Timing after correction</td><td>Remaining window-to-window timing scatter once drift, breaks and wander are removed.</td></tr>
   <tr><td>Power explained by linear model</td><td>The share of recorded power, inside 200 Hz to 8 kHz, that a fixed linear filter applied to the music accounts for.</td></tr>
   <tr><td>Residual</td><td>What the linear filter does not account for, relative to the recording: distortion, noise, and anything in the chain that changes with time.</td></tr>
   <tr><td>Median coherence</td><td>Between 300 Hz and 6 kHz. 1.0 means a perfectly linear, noise-free chain.</td></tr>
-  <tr><td>Residual, long model</td><td>The residual when the linear model is made as long as the excerpt supports. See "Splitting the residual" in section 15.</td></tr>
+  <tr><td>Residual, long model</td><td>The residual when the linear model is made as long as the excerpt supports. See "Splitting the residual" in section 16.</td></tr>
   <tr><td>Late reverberation</td><td>The standard residual minus the long-model residual: linear sound that arrives too late for the standard model.</td></tr>
   <tr><td>Not repeatable (noise)</td><td>The part of the recording that differs between passes. Needs <code>--passes 2</code> or more.</td></tr>
   <tr><td>Repeatable remainder</td><td>The long-model residual minus the non-repeatable part. The upper bound on distortion.</td></tr>
@@ -713,7 +831,7 @@
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli music --file "C:\path\to\song.wav" --start 30 --dur 30 --passes 2</code></pre>
 <p>Each run is saved as <code>captures\music_YYYYMMDD_HHMMSS.npz</code> with the played excerpt and the raw recording of every pass (<code>rec</code>, <code>rec_2</code>, and so on).</p>
 <h3>Correction</h3>
-<p>This designs a correction from a saved music or sweep capture and writes a corrected copy of a song. It is the command-line form of the Correction group described in section 15.</p>
+<p>This designs a correction from a saved music or sweep capture and writes a corrected copy of a song. It is the command-line form of the Correction group described in section 16.</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli correct --capture "captures\music_YYYYMMDD_HHMMSS.npz" --song "C:\path\to\song.wav"</code></pre>
 <div class="scroll"><table>
   <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
@@ -729,7 +847,7 @@
 </table></div>
 <p>To play an excerpt through a saved correction and measure the result, add <code>--correction "corrections\correction_....npz"</code> to the <code>music</code> command.</p>
 <h3>Sweep</h3>
-<p>This plays a sine sweep and reports the response, the speaker-alone response and the harmonic distortion. It is the command-line form of Sweep mode, section 16.</p>
+<p>This plays a sine sweep and reports the response, the speaker-alone response and the harmonic distortion. It is the command-line form of Sweep mode, section 17.</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli sweep --out RR2160 --in fifine --channel 0</code></pre>
 <div class="scroll"><table>
   <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
@@ -743,7 +861,7 @@
   <tr><td><code>--cal</code></td><td>auto</td><td>Microphone calibration: <code>auto</code> (a UMIK's 0-degree file from the <code>Microphone</code> folder, none for another microphone), <code>none</code>, <code>0</code>, <code>90</code>, or the path of a file. The <code>music</code> command takes the same option. See <a href="#mic-cal">Microphone calibration</a>.</td></tr>
 </table></div>
 <h3>Distortion</h3>
-<p>Measures a speaker's own distortion at one level, fits the model that cancels it, and plays the test again corrected. The <a href="#distortion">Distortion test window</a> does the same at several levels. <a href="#distortion">Section 17</a> explains what it does and how to set the volume. For the left speaker on the receiver:</p>
+<p>Measures a speaker's own distortion at one level, fits the model that cancels it, and plays the test again corrected. The <a href="#distortion">Distortion test window</a> does the same at several levels. <a href="#distortion">Section 18</a> explains what it does and how to set the volume. For the left speaker on the receiver:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli distortion --out RR2160 --channel 0 --level -20</code></pre>
 <div class="scroll"><table>
   <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
@@ -788,7 +906,7 @@
 <p>To run the automated tests:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m pytest tests -q</code></pre>
 
-<h2 id="files">12. Files and captures</h2>
+<h2 id="files">13. Files and captures</h2>
 <div class="scroll"><table>
   <tr><th>Path</th><th>Contents</th></tr>
   <tr><td><code>Start speakercal.bat</code>, <code>tools\ready.py</code></td><td>Starts the program, and installs what it needs the first time</td></tr>
@@ -851,7 +969,7 @@
 &amp; ".\.venv\Scripts\python.exe" tools\build_manual.py</code></pre>
 <p>The first command renders the screenshots from the software itself. The second embeds them into a single HTML file.</p>
 
-<h2 id="accept">13. Checking a new microphone</h2>
+<h2 id="accept">14. Checking a new microphone</h2>
 <p>Run this once when a new recording device arrives, before trusting any measurement made with it. Run it for a new playback device too: the Audio intact readout is the test of the playback stream.</p>
 <ol>
   <li>Connect the microphone and select it as <b>Input</b>.</li>
@@ -902,10 +1020,10 @@
   <li><b>A correction says what it rests on.</b> The details of a correction (rest the pointer on it in the correction viewer or in Correct songs) include its microphone calibration, or "none (its response is part of the correction)".</li>
   <li><b>Corrections made without it are provisional.</b> Those made with the fifine microphone, including the pair installed in Equalizer APO on 2026-12-20, hold that microphone's unknown response. Measure again with the calibrated microphone and design them again.</li>
   <li><b>The file also holds the microphone's sensitivity</b> (Sens Factor). It is what turns levels into sound pressure: see <a href="#loudness">How loud: dB SPL</a>.</li>
-  <li><b>How far it has been used.</b> The filter is checked against the files, and the analysis is tested on the simulated chain with a simulated microphone of this kind (response recovered to 0.05 dB). The first real sweep with the UMIK-1 and its 0-degree file was made on 2026-12-23, of a laptop speaker at about 5 cm; there is no second calibrated microphone to check the result against. No music run has been made with it yet. Its first clock checks are described in section 20.</li>
+  <li><b>How far it has been used.</b> The filter is checked against the files, and the analysis is tested on the simulated chain with a simulated microphone of this kind (response recovered to 0.05 dB). The first real sweep with the UMIK-1 and its 0-degree file was made on 2026-12-23, of a laptop speaker at about 5 cm; there is no second calibrated microphone to check the result against. No music run has been made with it yet. Its first clock checks are described in section 21.</li>
 </ul>
 
-<h2 id="trouble">14. Troubleshooting</h2>
+<h2 id="trouble">15. Troubleshooting</h2>
 <div class="scroll"><table>
   <tr><th>Symptom</th><th>Likely cause</th><th>What to do</th></tr>
   <tr><td>A device is missing from the lists</td><td>It was connected after the program started</td><td>Press <b>Look again</b> on the Set up page.</td></tr>
@@ -932,10 +1050,10 @@
   <tr><td>Status shows "Correction: run or load a music capture first"</td><td>Design was pressed with no run on screen</td><td>Press SINGLE, or load a music capture, then design.</td></tr>
   <tr><td>Status shows "Correction: choose a different name from the original file"</td><td>The corrected song would overwrite the original</td><td>Save it under another name or in another folder.</td></tr>
   <tr><td>A long capture takes minutes to load</td><td>Loading analyses the raw recording again, every pass</td><td>Wait for "Done". The status line shows "Loading ...".</td></tr>
-  <tr><td>The delay plot shows a note such as "1 stray off scale"</td><td>A window disagreed with its neighbours and was left off the scale</td><td>Nothing. See the delay plot notes in section 15.</td></tr>
+  <tr><td>The delay plot shows a note such as "1 stray off scale"</td><td>A window disagreed with its neighbours and was left off the scale</td><td>Nothing. See the delay plot notes in section 16.</td></tr>
 </table></div>
 
-<h2 id="music">15. Music run mode</h2>
+<h2 id="music">16. Music run mode</h2>
 <p>Select <b>Music run</b> in the Mode box. This mode plays an excerpt of a song through the speaker, records it, and shows how closely the recording follows the original. Three marker chirps are played before the excerpt and three after it; nothing is added inside the music.</p>
 <figure><img src="images/full_music.png" alt="Front panel in music run mode"><figcaption>Music run mode: a 30-second excerpt played through the laptop speaker and recorded by the fifine microphone.</figcaption></figure>
 <p><b>In this section:</b>
@@ -1181,7 +1299,7 @@
   <li><b>The same correction on both sides</b> brings an amber note. That is right only when one measurement stands for both speakers.</li>
   <li><b>The setup is remembered.</b> The pair, the folder, the name ending and the folder you last added songs from come back the next time the window opens. They are kept in <code>correct_songs_settings.json</code> in the project folder, with the devices and the volume from Set up.</li>
   <li><b>WAV files only.</b> Convert FLAC or MP3 to WAV first.</li>
-  <li><b>The files are the same as the command's.</b> The window and the <code>export</code> command in section 11 run the same code; with the same pair they write identical files.</li>
+  <li><b>The files are the same as the command's.</b> The window and the <code>export</code> command in section 12 run the same code; with the same pair they write identical files.</li>
 </ul>
 <h4 id="equalizer-apo">Correcting everything that is played: Equalizer APO</h4>
 <p>For the corrections of a session the <a href="#listen-page">Listen</a> page does the steps after Equalizer APO itself is installed. By hand, or for any other pair:</p>
@@ -1233,7 +1351,7 @@
   <li><b>A correction fits one position.</b> Corrections made before the speaker or the seat was moved stay in the list, but they no longer fit. To compare two fairly, they must have been measured at the same position. Give each export a name that says where and when.</li>
   <li><b>Not a blind test.</b> You know which state you are in, and expectation colours what is heard. For a fairer comparison have someone else work the switch with the window out of your sight.</li>
 </ul>
-<p>A correction can also be designed from a sweep instead of a music run. <a href="#sweep-vs-music">Sweep or music</a> in section 16 sets out what each does better.</p>
+<p>A correction can also be designed from a sweep instead of a music run. <a href="#sweep-vs-music">Sweep or music</a> in section 17 sets out what each does better.</p>
 <h4>Choosing the settings</h4>
 <div class="scroll"><table>
   <tr><th>Setting</th><th>How to choose it</th></tr>
@@ -1326,7 +1444,7 @@
   <li><b>Laptop speakers are not the target.</b> Their built-in protection and enhancement processing is part of what was measured. Figures from the laptop say the pipeline works; they say nothing about the LRS+.</li>
 </ul>
 
-<h2 id="sweep">16. Sweep mode</h2>
+<h2 id="sweep">17. Sweep mode</h2>
 <p>Select <b>Sweep</b> in the Mode box. This mode plays a sine tone that rises from 20 Hz to 20 kHz, each octave taking the same time, framed by the usual marker chirps. From the recording it works out the impulse response of the chain, and from that three things a music run cannot give: the speaker without the room, the timing of each reflection, and harmonic distortion. For how a correction designed here compares with one designed from music, see <a href="#sweep-vs-music">Sweep or music</a>.</p>
 <figure><img src="images/full_sweep.png" alt="Front panel in sweep mode"><figcaption>Sweep mode on the simulated chain, which has two reflections (1.3 ms and 4.1 ms after the direct sound) and a known amount of distortion. The gate is set to 1 ms, just short of the first reflection.</figcaption></figure>
 
@@ -1493,7 +1611,7 @@
 </ul>
 
 <h3 id="pilot">Lost samples and the timing pilot</h3>
-<p>A recording device can lose or repeat a single sample now and then. The UMIK-1 on the development laptop lost one about every 6 seconds (<a href="#limits">section 20</a>). One sample is 21 &micro;s, far too little to hear, but it matters to a sweep: every frequency after the lost sample is measured one sample early against the frequencies before it.</p>
+<p>A recording device can lose or repeat a single sample now and then. The UMIK-1 on the development laptop lost one about every 6 seconds (<a href="#limits">section 21</a>). One sample is 21 &micro;s, far too little to hear, but it matters to a sweep: every frequency after the lost sample is measured one sample early against the frequencies before it.</p>
 <div class="scroll"><table>
   <tr><th>One sample lost while the sweep was at</th><th>Response with the room, 1/12 octave</th><th>Correction designed from it</th></tr>
   <tr><td>300 Hz</td><td>0.2 dB, at 300 Hz and below</td><td>0.1 dB</td></tr>
@@ -1579,10 +1697,10 @@
   <li><b>Simulated chain and laptop speakers.</b> On the laptop's own speakers and microphone, a sweep at &minus;30 dBFS was too quiet (direct sound 23 dB over noise); at &minus;20 dBFS it read 34 dB with all markers found and no stream errors.</li>
   <li><b>The LRS+ through the receiver, 2026-12-20,</b> with the fifine microphone at the listening position. At &minus;30 dBFS the direct sound was 36 dB over noise and every distortion reading lay on the noise line. At &minus;20 dBFS it was 54 dB over noise on both speakers, with Explained between 99.8% and 99.99% over four sweeps. (Until 2026-12-23 some of these read 93%: the Explained calculation set its model at exactly zero delay, and a direct sound one sample away from that cost 6 points with nothing wrong in the recording. The recordings were analysed again after the fix.) A repeat three hours later matched to 0.1 dB rms (left) and 0.2 dB rms (right).</li>
   <li><b>What those sweeps showed.</b> Both speakers have a reflection 4.1 ms after the direct sound, about 1.4 m of extra path. The dip near 1.1 kHz is still there with a 3 ms gate that shuts that reflection out, so it arises in the first 3 ms. The second harmonic at 100 Hz reads &minus;35 dB (left) and &minus;30 dB (right), well clear of the noise and the same on both occasions; from 200 Hz to 4 kHz the harmonics read &minus;50 to &minus;62 dB, mostly on the noise line. The microphone's own distortion is not known, so these figures are speaker and microphone together.</li>
-  <li><b>Two sweeps were refused that day</b> while the microphone's clock was running free (see the fifine entry in section 20). The clock check takes 12 seconds and would have shown it first.</li>
+  <li><b>Two sweeps were refused that day</b> while the microphone's clock was running free (see the fifine entry in section 21). The clock check takes 12 seconds and would have shown it first.</li>
 </ul>
 
-<h2 id="distortion">17. Distortion correction</h2>
+<h2 id="distortion">18. Distortion correction</h2>
 <p>Distortion is what a speaker adds of its own: harmonics of each note, and sum and difference tones between notes. It comes mostly from the bass, where the panel or cone moves furthest and the pull of the magnets and the stiffness of the suspension change along the way. A frequency correction cannot remove it. This one works out what the speaker is going to add and subtracts it from the signal before it is played.</p>
 <p class="note"><b>So far this has been tested on a simulated speaker only.</b> Whether the LRS+ can be corrected this way is the first thing to find out with it.</p>
 <h3>Measuring a speaker</h3>
@@ -1637,7 +1755,7 @@
   <li><b>Noise costs little in the deep bass.</b> With the noise 10 dB stronger the harmonics below 100 Hz still came down by about 20 dB or more.</li>
 </ul>
 
-<h2 id="guided">18. Guided session</h2>
+<h2 id="guided">19. Guided session</h2>
 <p>The whole measurement of a pair of speakers, one step at a time: what to do now, what will be heard, and whether the step worked before going on to the next. At the end it writes a report with measured figures from before and after. The <a href="#measure-page">Measure and Correct</a> pages do these steps; this window, under Tools (Ctrl+G), shows all of them in one list and is where the walls are measured for the reflections.</p>
 <figure><img src="images/guided.png" alt="The Guided session window at the third place at the seat"><figcaption>The Guided session window, here with simulated speakers. Left: the steps and how each came out. Top right: the seat from above, with the places already measured in green and the present one in yellow. Below: what was found, and the step's curves.</figcaption></figure>
 <div class="scroll"><table>
@@ -1682,10 +1800,10 @@
   <li><b>To try it without sound</b>, do two simulated sessions. The second has panels in its room.</li>
 </ul>
 
-<h2 id="ai">19. New here? Start with an AI assistant</h2>
+<h2 id="ai">20. New here? Start with an AI assistant</h2>
 <p>This section is for someone who has never used speakercal and has nothing installed. You need no knowledge of programming or acoustics. An AI assistant, <b>Claude Code</b>, installs the program, runs the measurements and explains the results. You do what takes hands: plug things in, move the microphone, set the volume, and listen.</p>
 
-<h3>What you need</h3>
+<h3 id="ai-need">What you need</h3>
 <div class="scroll"><table>
   <tr><th>Item</th><th>Notes</th></tr>
   <tr><td>A computer with Windows 11</td><td>A laptop is handiest. Windows 10 may do; only Windows 11 has been used.</td></tr>
@@ -1761,6 +1879,7 @@
 <svg viewBox="0 0 760 350" role="img" aria-labelledby="micT micD" style="width:100%;height:auto">
   <title id="micT">Places of the microphone around the seat, seen from above</title>
   <desc id="micD">Place 1 is where the head is. Place 2 is 30 cm to the left and 15 cm lower, 3 is 30 cm to the right and 15 cm lower, 4 is 35 cm in front and 15 cm higher, 5 is 20 cm behind and 15 cm higher, 6 is 15 cm to the right and 15 cm in front.</desc>
+  <g id="mic-places">
   <rect class="d-block" x="120" y="16" width="110" height="26" rx="5"/><text class="d-s" x="175" y="34" text-anchor="middle">left speaker</text>
   <rect class="d-block" x="530" y="16" width="110" height="26" rx="5"/><text class="d-s" x="585" y="34" text-anchor="middle">right speaker</text>
   <text class="d-s" x="380" y="66" text-anchor="middle">seen from above; the speakers are farther away than drawn</text>
@@ -1779,6 +1898,7 @@
     <text x="444" y="165">the check: 15 cm to the right, 15 cm in front</text>
     <text x="380" y="330" text-anchor="middle">1 is where the middle of your head is when you listen</text>
   </g>
+</g>
 </svg>
 <figcaption>The six places. All distances are from place 1. The assistant tells you each one when its turn comes.</figcaption></figure>
 <ul>
@@ -1833,12 +1953,12 @@
 <p>The commands refuse to play until the assistant states that you agreed. The program cannot check that it asked you: that rests on the assistant.</p>
 
 <h3>Without the assistant, or beside it</h3>
-<p>Everything can also be done in the program's own window: double-click <b>Start speakercal</b> in the folder, and see <a href="#home">Home and its pages</a>. Both work on the same sessions, so you can begin in one and go on in the other. One job is worth doing in the window before you measure, if the speakers can be moved: <a href="#live-response">Place</a> shows where they stand best.</p>
+<p>Everything can also be done in the program's own window: <a href="#by-hand">section 4</a> goes through it step by step, with a diagram. Both work on the same sessions, so you can begin in one and go on in the other. One job is worth doing in the window before you measure, if the speakers can be moved: <a href="#live-response">Place</a> shows where they stand best.</p>
 <p>For the curious: the assistant's instructions are in <code>AGENTS.md</code>. To see what it sees, run <code>.venv/Scripts/python.exe -m speakercal.ai status</code>.</p>
 
-<h2 id="limits">20. Current limits</h2>
+<h2 id="limits">21. Current limits</h2>
 <ul>
-  <li><b>Distortion correction has been tested in simulation only</b> (see <a href="#distortion">section 17</a>), and so have the <a href="#guided">guided session</a>, the search for reflections, the comparison of sessions and the <a href="#live-response">live response</a>.</li>
+  <li><b>Distortion correction has been tested in simulation only</b> (see <a href="#distortion">section 18</a>), and so have the <a href="#guided">guided session</a>, the search for reflections, the comparison of sessions and the <a href="#live-response">live response</a>.</li>
   <li><b>The stream integrity test covers playback, in clock synchronization mode.</b> A music run has no such verdict; there, lost audio shows as an Explained figure far below 90%. Lost audio on the recording side has not been seen and is not tested for separately.</li>
   <li><b>Slow timing wander is followed in music runs only.</b> In clock synchronization mode it appears as a smooth curve in the marker timing residual; the piecewise display follows it there, but the linear fit and the Residual readout do not.</li>
   <li><b>Playback in exclusive mode is fed by polling with a 200 ms buffer.</b> The event-driven method lost audio on the Outlaw RR2160 Mk II's USB input without reporting an error.</li>

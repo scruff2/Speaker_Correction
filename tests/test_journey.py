@@ -5,7 +5,7 @@ from speakercal import guided, journey
 from speakercal.guided import FAIL, PASS, WARN
 from speakercal.setup_state import Item
 
-GOOD = [Item("out", "Speakers", "RR2160", PASS, "ready", ""), Item("mic", "Microphone", "UMIK-1", PASS, "calibrated", "")]
+GOOD = [Item("out", "Plays through", "RR2160", PASS, "ready", ""), Item("mic", "Microphone", "UMIK-1", PASS, "calibrated", "")]
 BAD = [GOOD[0], Item("mic", "Microphone", "laptop microphone", FAIL, "not for measuring", "")]
 SKIPPED = {"skipped": True}
 

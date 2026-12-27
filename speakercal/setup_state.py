@@ -63,14 +63,14 @@ def judge(out: str, mic: str, calibration: str, exclusive: bool, remembered: dic
     items = []
     was_out, was_mic = remembered.get("out", ""), remembered.get("in", "")
     if not out:
-        items.append(Item("out", "Speakers", nice(was_out) or "none", FAIL, "not connected" if was_out else "choose one",
+        items.append(Item("out", "Plays through", nice(was_out) or "none", FAIL, "not connected" if was_out else "choose one",
                           f"{nice(was_out)} is not connected. Switch it on and press Look again, or choose another." if was_out
-                          else "Choose the device your speakers are on."))
+                          else "Choose the device your speakers are connected to, for example a receiver."))
     elif plain(out) == plain(was_out):
-        items.append(Item("out", "Speakers", nice(out), PASS, "ready", "The one you chose."))
+        items.append(Item("out", "Plays through", nice(out), PASS, "ready", "The one you chose."))
     else:
-        items.append(Item("out", "Speakers", nice(out), WARN, "not confirmed",
-                          ("This is the laptop's own sound output. " if BUILT_IN_OUT.search(out) else "") + "Is this the device your speakers are on? If so, press Use these."))
+        items.append(Item("out", "Plays through", nice(out), WARN, "not confirmed",
+                          ("This is the laptop's own sound output. " if BUILT_IN_OUT.search(out) else "") + "Is this the device your speakers are connected to? If so, press Use these."))
     if not mic:
         items.append(Item("mic", "Microphone", nice(was_mic) or "none", FAIL, "not connected" if was_mic else "choose one",
                           f"{nice(was_mic)} is not connected. Plug it in and press Look again." if was_mic else "Plug in the UMIK-1 and press Look again."))

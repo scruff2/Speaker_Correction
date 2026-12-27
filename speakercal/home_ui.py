@@ -202,7 +202,7 @@ class SetupPage(QtWidgets.QWidget):
         self.chk_excl = QtWidgets.QCheckBox("Exclusive: straight to the device, past the Windows mixer")
         self.chk_excl.clicked.connect(self._path_chosen)
         r = 0
-        for key, title, widget in (("out", "Speakers", self.boxes["out"]), ("mic", "Microphone", self.boxes["mic"]), ("", "Calibration", self.boxes["cal"]),
+        for key, title, widget in (("out", "Plays through", self.boxes["out"]), ("mic", "Microphone", self.boxes["mic"]), ("", "Calibration", self.boxes["cal"]),
                                    ("volume", "Volume", self.btn_level), ("mode", "Path", self.chk_excl)):
             name = QtWidgets.QLabel(title)
             name.setStyleSheet("font-weight: 600;")
