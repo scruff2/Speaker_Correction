@@ -89,8 +89,8 @@ def placed_text(placed: dict) -> str:
     return "bass unevenness " + "; ".join(best) if best else "skipped"
 
 
-def rows(s: Session, items: list[Item], placed: dict, listening: str) -> list[Row]:
-    """The five jobs as Home shows them."""
+def rows(s: Session, items: list[Item], placed: dict, listening: str, installed: bool = False) -> list[Row]:
+    """The five jobs as Home shows them. `installed`: this session's correction is the one in use."""
     job = next_job(s, items, placed)
 
     def row(key, title, done, text, problem=False):
@@ -120,7 +120,7 @@ def rows(s: Session, items: list[Item], placed: dict, listening: str) -> list[Ro
     return [setup, row("place", "Place", bool(placed), placed_text(placed) if placed else "where the speakers stand best"),
             row("measure", "Measure", not left or s.usable("correct"), measured),
             row("correct", "Correct", s.usable("correct") and s.usable("verify"), corrected),
-            row("listen", "Listen", False, listening)]
+            row("listen", "Listen", installed, listening)]
 
 
 def details(s: Session, key: str) -> list:

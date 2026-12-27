@@ -14,6 +14,11 @@ the recording with what was played.
   measure, correct, listen. It shows what is done and what comes next, remembers the
   devices, and refuses to measure with the wrong ones. The full front panel is under
   Instruments.
+- **Listen.** Installs a session's correction in Equalizer APO after asking, switches it
+  in and out at the same loudness while music plays, and goes back to the previous one.
+- **For an AI assistant.** Every job is also a command with a JSON answer
+  (`python -m speakercal.ai`), which asks the user once and then runs a session by itself.
+  [AGENTS.md](AGENTS.md) is its introduction.
 - **Clock check.** Plays marker chirps and tones, fits the two clocks to well under
   a microsecond, and gives a pass or fail verdict on whether the audio arrived intact.
 - **Music run.** Plays an excerpt of a song, removes clock drift, dropped samples and
@@ -47,6 +52,9 @@ the recording with what was played.
 The full description is in **`speakercal User Manual.html`** (open it in a browser).
 
 ## Setup
+
+New to this, or nothing installed? Open this folder in Claude Code and say "Set this program up on my computer."
+Section 19 of the manual starts from an empty computer. By hand:
 
 Windows, Python 3.12. From a PowerShell window in this folder:
 

@@ -3,7 +3,7 @@
     python tools/make_manual_images.py [--front | --sweep | --guided | --pages] [fifine_capture.npz] [builtin_capture.npz]
 
 With --front, only the pictures of the other two modes are drawn; with --sweep, only those of Sweep mode and the windows
-opened from it; with --guided, only those of the guided session; with --pages, only Home, Set up and Measure. The four can run at the same time.
+opened from it; with --guided, only those of the guided session; with --pages, only Home, Set up, Measure and Listen. The four can run at the same time.
 
 Run it again whenever the front panel changes, then run build_manual.py.
 """
@@ -428,6 +428,14 @@ def pages(win, settle):
         win.show_page("measure")
         settle()
         win.grab().save(str(OUT / "measure.png"))
+        for key in ("correct", "verify"):
+            s.record(key, guided.run_step(s, win.guided._rig(), key))
+        listen = win.pages["listen"]
+        listen.sure = lambda text: True
+        win.show_page("listen")
+        listen.install()  # in the pretend Equalizer APO of a simulated session
+        settle()
+        win.grab().save(str(OUT / "listen.png"))
     guided_ui.ROOT = real
     win.resize(was)
 

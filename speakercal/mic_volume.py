@@ -80,8 +80,8 @@ def _name_of(device: c_void_p) -> str:
 
 
 @contextmanager
-def _endpoint(name: str):
-    """The IAudioEndpointVolume of the active recording device with this name."""
+def _devices():
+    """Windows' list of audio devices (IMMDeviceEnumerator), and a function that has a pointer released at the end."""
     if sys.platform != "win32":
         raise LookupError("only Windows' volume setting can be read")
     ole = ctypes.windll.ole32
@@ -96,7 +96,32 @@ def _endpoint(name: str):
         enum = c_void_p()
         _check(ole.CoCreateInstance(byref(_GUID.of("{BCDE0395-E52F-467C-8E3D-C4579291692E}")), None, 23,
                                     byref(_GUID.of("{A95664D2-9614-4F35-A746-DE8DB63617E6}")), byref(enum)))
-        hold(enum)
+        yield hold(enum), hold
+    finally:
+        for p in reversed(held):
+            _release(p)
+        if began:
+            ole.CoUninitialize()
+
+
+def playing_to() -> str:
+    """The playback device Windows sends music to just now, as Windows names it. Empty if it cannot be told.
+
+    PortAudio read its own answer when the program started; this one is up to date.
+    """
+    try:
+        with _devices() as (enum, hold):
+            dev = c_void_p()
+            _call(enum, 4, (c_uint, c_uint, POINTER(c_void_p)), 0, 1, byref(dev))  # GetDefaultAudioEndpoint: playback, multimedia
+            return _name_of(hold(dev))
+    except (LookupError, OSError):
+        return ""
+
+
+@contextmanager
+def _endpoint(name: str):
+    """The IAudioEndpointVolume of the active recording device with this name."""
+    with _devices() as (enum, hold):
         devices, n = c_void_p(), c_uint()
         _call(enum, 3, (c_uint, c_ulong, POINTER(c_void_p)), 1, 1, byref(devices))  # EnumAudioEndpoints: capture, active
         hold(devices)
@@ -113,11 +138,6 @@ def _endpoint(name: str):
                 yield vol
                 return
         raise LookupError(f"Windows lists no recording device named '{name}'")
-    finally:
-        for p in reversed(held):
-            _release(p)
-        if began:
-            ole.CoUninitialize()
 
 
 def read(name: str) -> MicVolume:

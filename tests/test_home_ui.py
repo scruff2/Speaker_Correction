@@ -110,7 +110,7 @@ def test_the_level_check_is_remembered(bench):
     assert item(win, "volume").status == guided.PASS and "74 dB(A)" in win.strip.parts["volume"][1].text()
 
 
-def test_from_measuring_to_corrected_in_simulation(bench, tmp_path):
+def test_from_measuring_to_corrected_in_simulation(bench, tmp_path, monkeypatch):
     win = bench(REALTEK, ARRAY)
     win.resize(1474, 752)
     win.sweep.sp_dur.setValue(3)
@@ -160,11 +160,54 @@ def test_from_measuring_to_corrected_in_simulation(bench, tmp_path):
     done.btn_go.click()
     finish(win)
     assert "The corrections help" in done.lbl_head.text() and win.next_job() == "listen"
+    hear = win.pages["listen"]
+    monkeypatch.setattr(hear, "sure", lambda text: seen.append(text) or answer[0])
+    done.btn_go.click()
+    assert win.page_name() == "listen" and not hear.btn.isEnabled() and "install" in win.next_text()
+    seen, answer = [], [False]
+    hear.btn_install.click()
+    assert "Simulated speakers only" in seen[0] and "quieter" in seen[0] and win.listen_now().live is None  # not without a yes
+    answer[0] = True
+    hear.btn_install.click()
+    now = win.listen_now()
+    assert now.on and now.mine and hear.btn.text() == "CORRECTED" and hear.btn_install.isHidden() and hear.btn_back.isHidden()
+    hear.btn.click()
+    assert "UNCORRECTED" in hear.btn.text() and win.listen_now().mine
+    hear.btn.click()
+    assert win.listen_now().on
     win.show_page("home")
+    assert home.rows["listen"].mark.text() == "✓"
     assert "measured" in home.rows["correct"].text.text() and home.btn_report.isEnabled()
     home.btn_sim.click()
     assert not win.guided.session.simulated and win.guided.session.status("clock") == ""
     assert "placed" not in batch.load_settings(ui_common.SETTINGS) and not (tmp_path / "corrections").exists()
+
+
+def test_the_correction_goes_to_the_speakers_it_was_measured_on(bench, tmp_path, monkeypatch):
+    from speakercal import apo, apo_install, apo_live, mic_volume
+    from test_apo_install import pair
+
+    folder = tmp_path / "config"
+    folder.mkdir()
+    apo.export_apo(*pair(2.0), folder, "Old", "RR2160 USB Audio Speakers", rates=(48000,))
+    (folder / "config.txt").write_text("Include: Old\\Old.txt\n")
+    monkeypatch.setattr(apo_live, "find_config_dir", lambda: folder)
+    monkeypatch.setattr(apo_install, "attached", lambda name: False)
+    monkeypatch.setattr(mic_volume, "playing_to", lambda: REALTEK)
+    batch.save_settings(ui_common.SETTINGS, {"setup": {"out": REALTEK, "in": UMIK}})
+    win = bench(REALTEK, RR, UMIK)
+    s, page = win.guided.session, win.pages["listen"]
+    s.equipment = {"out": RR}
+    monkeypatch.setattr(win, "session_pair", pair)
+    monkeypatch.setattr(page, "_show_mine", lambda *_: None)
+    monkeypatch.setattr(page, "sure", lambda text: "Old is no longer used" in text)
+    win.show_page("listen")
+    assert "not attached to RR2160" in page.lbl_warn.text() and "Windows is playing to Realtek" in page.lbl_warn.text()
+    page.install()
+    now = win.listen_now()
+    assert now.mine and now.live.device == "RR2160 USB Audio Speakers" and page.btn_back.text() == "Go back to Old" and not page.btn_back.isHidden()
+    page.go_back()
+    assert win.listen_now().live.stem == "Old" and "Go back to RR2160" in page.btn_back.text()
 
 
 def test_closing_waits_for_the_sound_to_end(bench):

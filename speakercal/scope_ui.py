@@ -29,6 +29,7 @@ from scipy.signal import resample
 
 from . import journey, setup_state, ui_common
 from .graph_bar import GraphBar, page
+from .names import name_fields
 from .session import SyncReport, analyze, load_capture, save_capture, schedule_params
 from .signals import MarkerSpec, build_sync_schedule, lin_to_db
 
@@ -58,6 +59,8 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.pages: dict[str, QtWidgets.QWidget] = {}
         self.setup_items: list = []
         self.placed_simulated: dict = {}
+        self.previous_simulated: dict = {}
+        self._pair: tuple = ((), None)
         self.busy_widgets: list[QtWidgets.QWidget] = []
 
         left = self._build_controls()
@@ -139,7 +142,8 @@ class ScopeWindow(QtWidgets.QMainWindow):
 
     # ----------------------------------------------------------------- pages
     def _build_pages(self):
-        from .home_ui import HomePage, ListenPage, PlacePage, SetupPage, Strip
+        from .home_ui import HomePage, PlacePage, SetupPage, Strip
+        from .listen_ui import ListenPage
         from .measure_ui import StepsPage
 
         self.guided = self._study("guided")  # holds the session; its own window stays closed until it is asked for
@@ -186,6 +190,7 @@ class ScopeWindow(QtWidgets.QMainWindow):
             cb.currentIndexChanged.connect(lambda _: self.refresh_setup())
         self.guided.changed.connect(self.refresh_page)
         self.refresh_setup()
+        name_fields(self)
 
     def page_name(self) -> str:
         return next(key for key, w in self.pages.items() if w is self.stack.currentWidget())
@@ -201,7 +206,7 @@ class ScopeWindow(QtWidgets.QMainWindow):
 
     def refresh_page(self):
         """The strip, and the page that is open."""
-        self.strip.show_items(self.setup_items, self.guided.session, self.page_name() in ("setup", "listen", "instruments"))
+        self.strip.show_items(self.setup_items, self.guided.session, self.page_name() in ("setup", "instruments"))
         w = self.stack.currentWidget()
         if w is not self.split:
             w.refresh()
@@ -301,9 +306,12 @@ class ScopeWindow(QtWidgets.QMainWindow):
             step = s.step(key)
             t = step.seconds
             return f"{step.title[0].lower()}{step.title[1:]}, about {f'{t:.0f} s' if t < 90 else f'{t / 60:.0f} minutes'} of sound"
+        if job == "listen":
+            mine = self.listen_now().mine
+            return ("that was all of it; leave the simulation for the real thing" if s.simulated else "listen, with the correction and without it") if mine else \
+                "install the correction and listen"
         return {"setup": "set up what you measure with", "place": "find where the speakers stand best",
-                "correct": "check the corrections, before and after" if s.usable("correct") else "make the corrections",
-                "listen": "that was all of it; leave the simulation for the real thing" if s.simulated else "listen"}.get(job, "")
+                "correct": "check the corrections, before and after" if s.usable("correct") else "make the corrections"}.get(job, "")
 
     def go_on(self):
         self.show_page(self.next_job())
@@ -320,7 +328,7 @@ class ScopeWindow(QtWidgets.QMainWindow):
         if g.session.simulated:
             g.open_latest()
         else:
-            self.placed_simulated = {}
+            self.placed_simulated, self.previous_simulated = {}, {}
             g.begin(simulated=True)
         live = self.study.get("response")
         if live is not None:
@@ -337,25 +345,70 @@ class ScopeWindow(QtWidgets.QMainWindow):
         g.refresh()
         self.open_study("guided")
 
-    def listening(self) -> str:
-        """What stands between Windows and the speakers just now."""
-        from .apo_live import BYPASS, ON, find_config_dir, for_device, read_all
-        from .apo_live_ui import default_output_name
+    # ---------------------------------------------------------------- listening
+    def apo_dir(self) -> Path | None:
+        """Equalizer APO's config folder. Simulated sessions have a pretend one among their own files."""
+        from .apo_install import pretend_folder
+        from .apo_live import find_config_dir
 
-        if self.guided.session.simulated:
-            return "not a part of a simulated session"
+        s = self.guided.session
+        if not s.simulated:
+            return find_config_dir()
+        return pretend_folder(s.folder.parent.parent)
+
+    def session_pair(self) -> tuple | None:
+        """The session's two corrections. Read again only when their files change."""
+        from .correct import Correction
+
+        s = self.guided.session
+        if not s.usable("correct"):
+            return None
+        paths = [s.corrections / s.data("correct")[side]["file"] for side in journey.SIDES]
         try:
-            folder = find_config_dir()
-            if folder is None:
-                return "Equalizer APO is not installed, so everything plays uncorrected"
-            st = for_device(read_all(folder), default_output_name())
+            key = tuple((str(p), p.stat().st_mtime_ns) for p in paths)
+            if key != self._pair[0]:
+                self._pair = (key, tuple(Correction.load(p) for p in paths))
+        except (OSError, ValueError, KeyError):
+            return None
+        return self._pair[1]
+
+    def listen_now(self):
+        """How the correction stands for the speakers this session measured, or for the chosen ones before it has."""
+        from . import apo_install
+        from .mic_volume import playing_to
+
+        s = self.guided.session
+        pair = self.session_pair()
+        if s.simulated:
+            device = "Speakers (Simulated speakers)"
+            return apo_install.look(self.apo_dir(), device, pair, True, device)
+        # The session's own speakers: its correction is not for others that happen to be chosen now.
+        device = (s.equipment.get("out") if pair else "") or self.cb_out.currentText() or self.remembered("setup").get("out", "")
+        return apo_install.look(self.apo_dir(), device, pair, apo_install.attached(device) if device else None, playing_to())
+
+    def previous_of(self, device: str) -> str:
+        """The correction these speakers had before the present one."""
+        kept = self.previous_simulated if self.guided.session.simulated else self.remembered("previous")
+        return kept.get(setup_state.plain(device), "")
+
+    def remember_previous(self, device: str, stem: str):
+        if self.guided.session.simulated:
+            self.previous_simulated = {setup_state.plain(device): stem}
+        else:
+            self.remember("previous", {**self.remembered("previous"), setup_state.plain(device): stem})
+
+    def listening(self) -> str:
+        """The same in a few words, for Home."""
+        try:
+            now = self.listen_now()
         except OSError:
             return "Equalizer APO's settings could not be read"
-        if st is not None and st.state == ON:
-            return f"correction {st.stem} is on"
-        if st is not None and st.state == BYPASS:
-            return f"correction {st.stem} is switched to uncorrected"
-        return "everything plays uncorrected"
+        if now.folder is None:
+            return "Equalizer APO is not installed: songs can be corrected as files"
+        if now.live is None:
+            return "ready to be installed" if self.session_pair() else "no correction installed"
+        name = f"this session's correction, {now.live.stem}," if now.mine else now.live.stem
+        return f"{name} is {'on' if now.on else 'switched to uncorrected'}" + ("; Equalizer APO is not attached to these speakers" if now.attached is False else "")
 
     def open_level(self):
         """The level check: a steady noise and a live meter, on the devices chosen here."""
@@ -386,6 +439,7 @@ class ScopeWindow(QtWidgets.QMainWindow):
             else:
                 from .distortion_ui import DistortionWindow as Window
             self.study[which] = Window(self)
+            name_fields(self.study[which])
         return self.study[which]
 
     def open_study(self, which: str):
@@ -1136,6 +1190,13 @@ def main(argv=None) -> int:
     if icon_file.exists():
         app.setWindowIcon(QtGui.QIcon(str(icon_file)))
     app.setStyleSheet(STYLE)
+    if not args.screenshot:
+        from . import single
+
+        if single.held(single.AI):  # both would write the same session
+            QtWidgets.QMessageBox.information(None, "speakercal", "An AI assistant is measuring just now. Open this again when it is done.")
+            return 1
+        app.holding = single.hold(single.WINDOW)  # for as long as the program runs
     win = ScopeWindow()
     if args.size:
         win.resize(args.size[0], args.size[1])

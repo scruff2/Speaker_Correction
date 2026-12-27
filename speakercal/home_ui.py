@@ -1,7 +1,8 @@
-"""The strip at the top of the window, and the Home, Set up, Place and Listen pages.
+"""The strip at the top of the window, and the Home, Set up and Place pages.
 
 They show what the window (`scope_ui.ScopeWindow`) and its guided session
-hold, and keep nothing themselves. Measure and Correct are in `measure_ui.py`.
+hold, and keep nothing themselves. Measure and Correct are in `measure_ui.py`,
+Listen is in `listen_ui.py`.
 """
 from __future__ import annotations
 
@@ -80,6 +81,7 @@ class Strip(QtWidgets.QWidget):
             lab.setText(f"<span style='color:{GRID_FG}'>{i.title}</span>&nbsp; {value}<span style='color:{COLOUR[i.status]}'>{html.escape(i.short)}</span>")
             b.setMinimumWidth(lab.sizeHint().width() + 10)
             b.setToolTip(i.text)
+            b.setAccessibleName(f"{i.title}: {i.value} {i.short}")
         self.lbl_session.setText("SIMULATED SESSION: nothing is played, nothing real is changed" if sim else
                                  "The session is simulated, but what is started HERE plays for real" if session.simulated else f"Session of {session.created}")
         self.lbl_session.setStyleSheet(f"color: {WARN if session.simulated else DIM};")
@@ -151,7 +153,7 @@ class HomePage(QtWidgets.QWidget):
     def refresh(self):
         win, g = self.win, self.win.guided
         s = g.session
-        for r in journey.rows(s, win.setup_items, win.placed, win.listening()):
+        for r in journey.rows(s, win.setup_items, win.placed, win.listening(), win.listen_now().mine):
             self.rows[r.key].show_row(r)
         out = next((i.value for i in win.setup_items if i.key == "out"), "")
         self.lbl_title.setText("Simulated speakers in a simulated room" if s.simulated else f"Speakers on {out}" if out and out != "none" else "Your speakers")
@@ -301,37 +303,3 @@ class PlacePage(QtWidgets.QWidget):
             self.btn_on.setStyleSheet("font-size: 15px; padding: 9px 22px;" if name else "font-size: 13px;")
         if self.live is not None:
             self.live.btn_run.setEnabled(not win.guided.session.simulated or self.live.loop is not None)
-
-
-class ListenPage(QtWidgets.QWidget):
-    def __init__(self, win):
-        super().__init__()
-        self.win = win
-        outer = QtWidgets.QVBoxLayout(self)
-        outer.setContentsMargins(28, 22, 28, 18)
-        outer.addWidget(label("Listen", BIG))
-        self.lbl_now = label(style="font-size: 14px;")
-        outer.addWidget(self.lbl_now)
-        outer.addSpacing(8)
-        self.lbl_how = label(style=f"font-size: 13px; color: {GRID_FG};", rich=True)
-        outer.addWidget(self.lbl_how)
-        outer.addSpacing(8)
-        row = QtWidgets.QHBoxLayout()
-        self.btn_live = button("Live correction...", win.open_live, "The switch between corrected and uncorrected sound.")
-        self.btn_songs = button("Correct songs...", lambda: win.music.open_batch(), "Corrected copies of songs, and the export for Equalizer APO.")
-        self.btn_view = button("View corrections...", lambda: win.music.open_viewer())
-        for b in (self.btn_live, self.btn_songs, self.btn_view):
-            row.addWidget(b)
-        row.addStretch(1)
-        outer.addLayout(row)
-        outer.addStretch(1)
-
-    def refresh(self):
-        s = self.win.guided.session
-        files = [s.data("correct")[side]["file"] for side in journey.SIDES] if s.usable("correct") and not s.simulated else []
-        self.lbl_now.setText(f"Now: {self.win.listening()}.")
-        self.lbl_how.setText(
-            "This is a simulated session: its corrections are not for real speakers." if s.simulated else
-            (f"This session's corrections are <b>{'</b> and <b>'.join(html.escape(f) for f in files)}</b>.<br><br>" if files else "")
-            + "<b>For everything Windows plays:</b> open Correct songs, choose the two corrections, press Export for Equalizer APO, and follow the steps it shows. "
-              "Then Live correction switches it on and off while music plays.<br><b>For songs as files:</b> Correct songs writes corrected copies.")

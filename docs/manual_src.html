@@ -31,6 +31,8 @@
   nav li { counter-increment: sec; margin: 2px 0; }
   nav a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--text); text-decoration: none; }
   nav a::before { content: counter(sec) ". "; color: var(--muted); }
+  nav a.first { border: 1px solid var(--border); background: var(--note); font-weight: 600; margin-bottom: 14px; padding: 8px 10px; }
+  nav a.first::before { content: none; }
   nav a:hover { background: var(--code); }
   main { padding: 32px 40px 80px; min-width: 0; max-width: 1000px; }
   @media (max-width: 900px) {
@@ -85,6 +87,7 @@
 <body>
 <div class="wrap">
 <nav aria-label="Contents">
+  <a class="first" href="#ai">New here? Start with an AI assistant</a>
   <h2>Contents</h2>
   <ol>
     <li><a href="#overview">Overview</a></li>
@@ -105,6 +108,7 @@
     <li><a href="#sweep">Sweep mode</a></li>
     <li><a href="#distortion">Distortion correction</a></li>
     <li><a href="#guided">Guided session</a></li>
+    <li><a href="#ai">New here? Start with an AI assistant</a></li>
     <li><a href="#limits">Current limits</a></li>
   </ol>
 </nav>
@@ -112,6 +116,7 @@
 <main>
 <h1>speakercal user manual</h1>
 <p class="lead">Loudspeaker measurement and correction with a USB microphone and no shared clock: clock synchronization, comparison of a played song with its recording, analysis of what differs, and a linear correction, behind an oscilloscope-style front panel.</p>
+<p class="note"><b>New here, or nothing installed yet?</b> Go to <a href="#ai">Start with an AI assistant</a>. It begins with an empty computer and ends with corrected speakers, and the assistant does the installing. The rest of this manual is for running the program yourself, and for looking things up.</p>
 <div class="scroll"><table>
   <tr><th>To do this</th><th>Use</th><th>Read</th></tr>
   <tr><td>Go from a pair of speakers to a correction, one page after the other</td><td>Home</td><td><a href="#home">Home and its pages</a></td></tr>
@@ -123,6 +128,7 @@
   <tr><td>Lay measurements over each other, or exchange them with REW</td><td>Compare measurements</td><td><a href="#compare">Comparing measurements, and REW</a></td></tr>
   <tr><td>See which frequencies ring in the room, and whether panels helped</td><td>Decay</td><td><a href="#decay">Decay and reverberation time</a></td></tr>
   <tr><td>Measure both speakers from start to finish, with a before-and-after report</td><td>Guided session</td><td><a href="#guided">Section 18</a></td></tr>
+  <tr><td>Have an AI assistant run it and explain the results</td><td>Commands of its own</td><td><a href="#ai">Section 19</a></td></tr>
   <tr><td>Measure a speaker's own distortion and take it out of a song beforehand</td><td>Distortion test</td><td><a href="#distortion">Section 17</a></td></tr>
 </table></div>
 
@@ -245,7 +251,7 @@
   <tr><td>Place (Ctrl+3)</td><td>Where the speakers stand best: the <a href="#live-response">live response</a>. It can be skipped.</td></tr>
   <tr><td>Measure (Ctrl+4)</td><td>The clock check, the distortion of each speaker and five places at the seat.</td></tr>
   <tr><td>Correct (Ctrl+5)</td><td>Makes the corrections, then measures before and after.</td></tr>
-  <tr><td>Listen (Ctrl+6)</td><td>What stands between Windows and the speakers just now, and the way to <a href="#live-correction">Live correction</a> and <a href="#correct-songs">Correct songs</a>.</td></tr>
+  <tr><td>Listen (Ctrl+6)</td><td>Installs the correction and switches it in and out while music plays. See <a href="#listen-page">below</a>.</td></tr>
   <tr><td>Instruments (Ctrl+7)</td><td>The full front panel, with every control and readout. See <a href="#tour">section 4</a>.</td></tr>
 </table></div>
 <p>The strip at the top shows what is connected on every page. Green is in order, amber is worth a look, red has to be put right before measuring. A click opens Set up, or the level check for the volume.</p>
@@ -266,6 +272,17 @@
   <li><b>Open in Instruments</b> loads the sweep into Sweep mode, for every other readout.</li>
   <li><b>From two places on</b> the corrections can be made. Five are better.</li>
   <li><b>These are the steps of the <a href="#guided">guided session</a>,</b> which describes each of them. Its own window shows the same session.</li>
+</ul>
+<h3 id="listen-page">Listen</h3>
+<figure><img src="images/listen.png" alt="The Listen page with the session's correction installed and on"><figcaption>Listen, with the session's correction installed and on. This one is simulated, with a pretend Equalizer APO.</figcaption></figure>
+<p>The correction acts on everything Windows plays to these speakers, through <a href="#equalizer-apo">Equalizer APO</a>, which has to be installed once.</p>
+<ul>
+  <li><b>Install and switch on</b> shows what will be changed and how much louder or quieter it will get, and asks first. A new folder is added in Equalizer APO's config folder, and one line of its <code>config.txt</code> is changed. Nothing is written over, and corrections for other playback devices stay as they are. <code>config.txt</code> as it was is kept in the new folder as <code>config_before.txt</code>.</li>
+  <li><b>It goes to the speakers the session was measured on,</b> also if others are chosen on the Set up page now.</li>
+  <li><b>The large button, or Space,</b> switches between corrected and uncorrected, both at the same loudness. It does not ask.</li>
+  <li><b>Go back to ...</b> brings in the correction that was used before. Pressed again, it returns to the new one.</li>
+  <li><b>What would make it do nothing is said in amber:</b> Equalizer APO not attached to these speakers, or Windows playing to another device.</li>
+  <li><b>Small switch window</b> is <a href="#live-correction">Live correction</a>, for on top of a player. <a href="#correct-songs">Correct songs</a> writes corrected copies, and is the only way to take out distortion.</li>
 </ul>
 <h3>Before the first acquisition</h3>
 <ul>
@@ -756,7 +773,8 @@
 <div class="scroll"><table>
   <tr><th>Path</th><th>Contents</th></tr>
   <tr><td><code>speakercal\scope_ui.py</code></td><td>The window with its pages, and the front panel under Instruments</td></tr>
-  <tr><td><code>speakercal\home_ui.py</code>, <code>measure_ui.py</code></td><td>The pages Home, Set up, Place and Listen; Measure and Correct</td></tr>
+  <tr><td><code>speakercal\home_ui.py</code>, <code>measure_ui.py</code></td><td>The pages Home, Set up and Place; Measure and Correct</td></tr>
+  <tr><td><code>speakercal\listen_ui.py</code>, <code>apo_install.py</code></td><td>The Listen page, and installing a correction in Equalizer APO</td></tr>
   <tr><td><code>speakercal\journey.py</code>, <code>setup_state.py</code></td><td>Which job comes next, and whether the right devices are connected</td></tr>
   <tr><td><code>speakercal\audio_io.py</code></td><td>Simultaneous playback and recording on two devices</td></tr>
   <tr><td><code>speakercal\graph_bar.py</code></td><td>The controls under every graph: cursors, zoom, limits, pictures</td></tr>
@@ -765,6 +783,8 @@
   <tr><td><code>speakercal\session.py</code></td><td>One run: analysis, summary, saving and loading</td></tr>
   <tr><td><code>speakercal\sim.py</code></td><td>Simulated speaker, room and independent clock</td></tr>
   <tr><td><code>speakercal\cli.py</code></td><td>Command line entry points</td></tr>
+  <tr><td><code>speakercal\ai.py</code>, <code>AGENTS.md</code></td><td>The commands for an <a href="#ai">AI assistant</a>, and its introduction</td></tr>
+  <tr><td><code>speakercal\single.py</code>, <code>names.py</code></td><td>Keeps the window and those commands from writing one session; names of the fields for programs that read the screen</td></tr>
   <tr><td><code>speakercal\music.py</code>, <code>music_ui.py</code></td><td>Music runs and their front panel mode</td></tr>
   <tr><td><code>speakercal\separate.py</code></td><td>Splitting the residual: model-length sweep and repeat passes</td></tr>
   <tr><td><code>speakercal\correct.py</code></td><td>Linear correction: design, filter, corrected WAV</td></tr>
@@ -862,7 +882,7 @@
   <li><b>A correction says what it rests on.</b> The details of a correction (rest the pointer on it in the correction viewer or in Correct songs) include its microphone calibration, or "none (its response is part of the correction)".</li>
   <li><b>Corrections made without it are provisional.</b> Those made with the fifine microphone, including the pair installed in Equalizer APO on 2026-12-20, hold that microphone's unknown response. Measure again with the calibrated microphone and design them again.</li>
   <li><b>The file also holds the microphone's sensitivity</b> (Sens Factor). It is what turns levels into sound pressure: see <a href="#loudness">How loud: dB SPL</a>.</li>
-  <li><b>How far it has been used.</b> The filter is checked against the files, and the analysis is tested on the simulated chain with a simulated microphone of this kind (response recovered to 0.05 dB). The first real sweep with the UMIK-1 and its 0-degree file was made on 2026-12-23, of a laptop speaker at about 5 cm; there is no second calibrated microphone to check the result against. No music run has been made with it yet. Its first clock checks are described in section 19.</li>
+  <li><b>How far it has been used.</b> The filter is checked against the files, and the analysis is tested on the simulated chain with a simulated microphone of this kind (response recovered to 0.05 dB). The first real sweep with the UMIK-1 and its 0-degree file was made on 2026-12-23, of a laptop speaker at about 5 cm; there is no second calibrated microphone to check the result against. No music run has been made with it yet. Its first clock checks are described in section 20.</li>
 </ul>
 
 <h2 id="trouble">14. Troubleshooting</h2>
@@ -871,6 +891,7 @@
   <tr><td>A device is missing from the lists</td><td>It was connected after the program started</td><td>Press <b>Look again</b> on the Set up page.</td></tr>
   <tr><td>Status shows "could not open ..."</td><td>Another program holds the device, or it does not support the chosen sample rate</td><td>Close other audio programs, or change the sample rate.</td></tr>
   <tr><td>Status shows "... could not be opened in exclusive mode ..., so nothing was played"</td><td>Another program has the device open, for example a media player, even when paused</td><td>Close that program and press SINGLE again. In Windows sound settings, allow applications to take exclusive control. As a last resort untick WASAPI exclusive.</td></tr>
+  <tr><td>Listen says Equalizer APO is not attached to the speakers</td><td>They were never ticked in its Device Selector, or a Windows or driver update undid it</td><td>Open Device Selector, tick them, and restart the computer.</td></tr>
   <tr><td>Mode shows shared in amber</td><td>WASAPI exclusive is unticked</td><td>Tick it for measurements. Shared mode showed slow timing wander of up to &plusmn;20 &micro;s on the receiver, and it resamples when the Windows format differs from 48 kHz.</td></tr>
   <tr><td>Audio intact shows FAIL, or music sounds like a skipping CD</td><td>The output stream is losing blocks of audio. Seen with a USB receiver before playback was changed to polling with a 200 ms buffer</td><td>Stop. Nothing measured through this stream is valid. Check that the software is up to date, then compare with shared mode. A music run through such a stream reads Explained far below 90%.</td></tr>
   <tr><td>Tone wobble is amber</td><td>Something in the room moved during the run</td><td>Repeat the run with the room still. The stream verdict is not affected.</td></tr>
@@ -1143,6 +1164,7 @@
   <li><b>The files are the same as the command's.</b> The window and the <code>export</code> command in section 11 run the same code; with the same pair they write identical files.</li>
 </ul>
 <h4 id="equalizer-apo">Correcting everything that is played: Equalizer APO</h4>
+<p>For the corrections of a session the <a href="#listen-page">Listen</a> page does the steps after Equalizer APO itself is installed. By hand, or for any other pair:</p>
 <p>Corrected files are one way to apply a pair of corrections. The other is to load the pair into a system-wide equaliser, which then filters everything Windows plays to the device: any player, a browser, a streaming service. Nothing has to be re-made, and the filter is the same one the corrected files are made with. speakercal writes the files for <b>Equalizer APO</b>, a free equaliser of that kind. Installing it, and pointing it at the files, is done by hand.</p>
 <figure><img src="images/apo_export.png" alt="The Export for Equalizer APO window after an export"><figcaption>Export for Equalizer APO, after pressing EXPORT. The two numbered lines are what remains to be done by hand.</figcaption></figure>
 <ol>
@@ -1451,7 +1473,7 @@
 </ul>
 
 <h3 id="pilot">Lost samples and the timing pilot</h3>
-<p>A recording device can lose or repeat a single sample now and then. The UMIK-1 on the development laptop lost one about every 6 seconds (<a href="#limits">section 19</a>). One sample is 21 &micro;s, far too little to hear, but it matters to a sweep: every frequency after the lost sample is measured one sample early against the frequencies before it.</p>
+<p>A recording device can lose or repeat a single sample now and then. The UMIK-1 on the development laptop lost one about every 6 seconds (<a href="#limits">section 20</a>). One sample is 21 &micro;s, far too little to hear, but it matters to a sweep: every frequency after the lost sample is measured one sample early against the frequencies before it.</p>
 <div class="scroll"><table>
   <tr><th>One sample lost while the sweep was at</th><th>Response with the room, 1/12 octave</th><th>Correction designed from it</th></tr>
   <tr><td>300 Hz</td><td>0.2 dB, at 300 Hz and below</td><td>0.1 dB</td></tr>
@@ -1537,7 +1559,7 @@
   <li><b>Simulated chain and laptop speakers.</b> On the laptop's own speakers and microphone, a sweep at &minus;30 dBFS was too quiet (direct sound 23 dB over noise); at &minus;20 dBFS it read 34 dB with all markers found and no stream errors.</li>
   <li><b>The LRS+ through the receiver, 2026-12-20,</b> with the fifine microphone at the listening position. At &minus;30 dBFS the direct sound was 36 dB over noise and every distortion reading lay on the noise line. At &minus;20 dBFS it was 54 dB over noise on both speakers, with Explained between 99.8% and 99.99% over four sweeps. (Until 2026-12-23 some of these read 93%: the Explained calculation set its model at exactly zero delay, and a direct sound one sample away from that cost 6 points with nothing wrong in the recording. The recordings were analysed again after the fix.) A repeat three hours later matched to 0.1 dB rms (left) and 0.2 dB rms (right).</li>
   <li><b>What those sweeps showed.</b> Both speakers have a reflection 4.1 ms after the direct sound, about 1.4 m of extra path. The dip near 1.1 kHz is still there with a 3 ms gate that shuts that reflection out, so it arises in the first 3 ms. The second harmonic at 100 Hz reads &minus;35 dB (left) and &minus;30 dB (right), well clear of the noise and the same on both occasions; from 200 Hz to 4 kHz the harmonics read &minus;50 to &minus;62 dB, mostly on the noise line. The microphone's own distortion is not known, so these figures are speaker and microphone together.</li>
-  <li><b>Two sweeps were refused that day</b> while the microphone's clock was running free (see the fifine entry in section 19). The clock check takes 12 seconds and would have shown it first.</li>
+  <li><b>Two sweeps were refused that day</b> while the microphone's clock was running free (see the fifine entry in section 20). The clock check takes 12 seconds and would have shown it first.</li>
 </ul>
 
 <h2 id="distortion">17. Distortion correction</h2>
@@ -1640,7 +1662,160 @@
   <li><b>To try it without sound</b>, do two simulated sessions. The second has panels in its room.</li>
 </ul>
 
-<h2 id="limits">19. Current limits</h2>
+<h2 id="ai">19. New here? Start with an AI assistant</h2>
+<p>This section is for someone who has never used speakercal and has nothing installed. You need no knowledge of programming or acoustics. An AI assistant, <b>Claude Code</b>, installs the program, runs the measurements and explains the results. You do what takes hands: plug things in, move the microphone, set the volume, and listen.</p>
+
+<h3>What you need</h3>
+<div class="scroll"><table>
+  <tr><th>Item</th><th>Notes</th></tr>
+  <tr><td>A computer with Windows 11</td><td>A laptop is handiest. Windows 10 may do; only Windows 11 has been used.</td></tr>
+  <tr><td>Two speakers the computer can play through</td><td>A USB cable to the receiver or amplifier is best. Bluetooth works, less exactly.</td></tr>
+  <tr><td>A miniDSP UMIK-1 microphone</td><td>With its serial number, which is printed on it. Other microphones are refused, because their own errors would go into the correction.</td></tr>
+  <tr><td>A stand for the microphone</td><td>A camera tripod or a small microphone stand. Not your hand.</td></tr>
+  <tr><td>A Claude account</td><td>Check at claude.com that your plan includes Claude Code. It may take a paid plan.</td></tr>
+  <tr><td>The speakercal folder</td><td>It is not on a public website. Whoever gave you this manual can give you the folder, for example as a ZIP file.</td></tr>
+</table></div>
+
+<h3>Step 1. Install the Claude app</h3>
+<ol>
+  <li>Go to <b>claude.ai/download</b>, download the app for Windows, and open the downloaded file to install it.</li>
+  <li>Open the Claude app and sign in.</li>
+</ol>
+
+<h3>Step 2. Put the speakercal folder on the computer</h3>
+<ol>
+  <li>If it came as a ZIP file, right-click the file, choose <b>Extract All</b>, and choose your Documents folder.</li>
+  <li>Open the folder and check that you see <code>AGENTS.md</code> in it. If you see only another folder, go into that one: that is the speakercal folder.</li>
+</ol>
+
+<h3>Step 3. Let the assistant install the rest</h3>
+<ol>
+  <li>In the Claude app, click <b>Code</b>.</li>
+  <li>Below the box you type in, open the folder menu, choose <b>Open a folder</b>, and pick the speakercal folder. If you are asked where to run, choose <b>Local</b>. If you are asked whether you trust the folder, say yes only if you know who gave it to you.</li>
+  <li>Type this, and press Enter:</li>
+</ol>
+<pre><code>Set this program up on my computer. I am new to it.</code></pre>
+<p>It installs Python, which the program is written in, and the parts it needs: several hundred megabytes, so it can take a while. Windows may ask you to allow an installation. It then tries everything with simulated speakers, without a sound, and tells you whether it works.</p>
+<p class="note"><b>It asks before many commands?</b> That is the Claude app, not speakercal. The mode menu near the box you type in decides how often. <b>Auto</b> interrupts least: the app then checks the commands itself.</p>
+
+<h3>Step 4. Get your microphone's calibration files</h3>
+<p>Every UMIK-1 is a little different, and miniDSP measured yours. Without its own files the correction would be wrong, and the program could not tell.</p>
+<ol>
+  <li>Find the serial number on the microphone, and tell it to the assistant.</li>
+  <li>On miniDSP's website, enter the serial number on the UMIK-1 page, and download both files: the normal one and the one for <b>90 degrees</b>.</li>
+  <li>Tell the assistant: <i>&ldquo;The calibration files are in my Downloads folder. Put them where they belong.&rdquo;</i> It also puts aside any files that belong to somebody else's microphone.</li>
+</ol>
+
+<h3>Step 5. Install Equalizer APO</h3>
+<p>This free program plays the correction. You can measure without it, and do this step later.</p>
+<ol>
+  <li>Connect the speakers and switch them on.</li>
+  <li>Download Equalizer APO from its page on SourceForge and install it.</li>
+  <li>When its <b>Device Selector</b> opens, tick your speakers, and nothing else.</li>
+  <li>Restart the computer.</li>
+</ol>
+<p>Then ask the assistant: <i>&ldquo;Is Equalizer APO attached to my speakers?&rdquo;</i></p>
+
+<h3>Step 6. Try it without a sound</h3>
+<p>Type <i>&ldquo;Run a simulated session and explain what you do.&rdquo;</i> It uses pretend speakers in a pretend room and takes a few minutes. You see what a session is like, and nothing can go wrong.</p>
+
+<h3>Step 7. Measure your speakers</h3>
+<p><b>Before you start:</b> speakers on, microphone plugged in, the speakercal window closed, the room quiet, and the others in the house warned: it plays chirps and rising tones. There are about 7 minutes of sound in all, or 3 without the distortion test, plus the time you take to move the microphone.</p>
+<p>A session goes like this. The figures are from a simulated one:</p>
+<div class="scroll"><table>
+  <tr><th style="width:9em">Who</th><th>Says</th></tr>
+  <tr><td><b>You</b></td><td>Measure my speakers, without the distortion test. They are on the receiver called RR2160.</td></tr>
+  <tr><td>Assistant</td><td>Tells you what you will hear, for how long, and what will be changed. Asks you to put the microphone at the seat, to set the volume, and whether it may go ahead.</td></tr>
+  <tr><td><b>You</b></td><td>Yes, it is in place.</td></tr>
+  <tr><td>Assistant</td><td><i>Plays.</i> Good. Now 30 cm to the left and 15 cm lower, still pointing at the ceiling.</td></tr>
+  <tr><td><b>You</b></td><td>Ready.</td></tr>
+  <tr><td>Assistant</td><td><i>Plays, and gives the next place. This repeats until the last one.</i></td></tr>
+  <tr><td>Assistant</td><td>Done. Unevenness left 2.8 dB before, 1.5 after; right 3.3 before, 1.8 after. The correction is installed and on.</td></tr>
+</table></div>
+<p>&ldquo;Without the distortion test&rdquo; is a good choice the first time: 6 placements instead of 9, and the volume stays where it is. You are asked for a yes once; it holds for four hours. A measurement that fails is repeated once by itself.</p>
+<p><b>The volume:</b> play a song you know, set the volume to the loudest you normally listen at, stop the song, and leave the control alone.</p>
+
+<h4>Where the microphone goes</h4>
+<figure>
+<svg viewBox="0 0 760 350" role="img" aria-labelledby="micT micD" style="width:100%;height:auto">
+  <title id="micT">Places of the microphone around the seat, seen from above</title>
+  <desc id="micD">Place 1 is where the head is. Place 2 is 30 cm to the left and 15 cm lower, 3 is 30 cm to the right and 15 cm lower, 4 is 35 cm in front and 15 cm higher, 5 is 20 cm behind and 15 cm higher, 6 is 15 cm to the right and 15 cm in front.</desc>
+  <rect class="d-block" x="120" y="16" width="110" height="26" rx="5"/><text class="d-s" x="175" y="34" text-anchor="middle">left speaker</text>
+  <rect class="d-block" x="530" y="16" width="110" height="26" rx="5"/><text class="d-s" x="585" y="34" text-anchor="middle">right speaker</text>
+  <text class="d-s" x="380" y="66" text-anchor="middle">seen from above; the speakers are farther away than drawn</text>
+  <g class="d-n" fill="none" stroke-dasharray="3 4"><path d="M380 94 V286 M296 210 H464"/></g>
+  <g class="d-dig" fill="var(--bg)" stroke-width="2">
+    <circle cx="380" cy="210" r="14"/><circle cx="296" cy="210" r="14"/><circle cx="464" cy="210" r="14"/><circle cx="380" cy="112" r="14"/><circle cx="380" cy="266" r="14"/><circle cx="422" cy="168" r="14"/>
+  </g>
+  <g class="d-t" text-anchor="middle">
+    <text x="380" y="215">1</text><text x="296" y="215">2</text><text x="464" y="215">3</text><text x="380" y="117">4</text><text x="380" y="271">5</text><text x="422" y="173">6</text>
+  </g>
+  <g class="d-s">
+    <text x="274" y="207" text-anchor="end">30 cm to the left,</text><text x="274" y="223" text-anchor="end">15 cm lower</text>
+    <text x="486" y="207">30 cm to the right,</text><text x="486" y="223">15 cm lower</text>
+    <text x="402" y="109">35 cm in front,</text><text x="402" y="125">15 cm higher</text>
+    <text x="402" y="263">20 cm behind,</text><text x="402" y="279">15 cm higher</text>
+    <text x="444" y="165">the check: 15 cm to the right, 15 cm in front</text>
+    <text x="380" y="330" text-anchor="middle">1 is where the middle of your head is when you listen</text>
+  </g>
+</svg>
+<figcaption>The six places. All distances are from place 1. The assistant tells you each one when its turn comes.</figcaption></figure>
+<ul>
+  <li><b>Point the microphone at the ceiling</b> at all six places.</li>
+  <li><b>Within a few centimetres is good enough,</b> but do move it each time.</li>
+  <li><b>Step away</b> before you say &ldquo;ready&rdquo;, and keep still and quiet while it plays.</li>
+  <li><b>With the distortion test,</b> it also goes about 30 cm in front of the middle of each speaker, pointed at the speaker, with the volume turned up by 10 dB. The assistant tells you when to turn it up, and when to turn it back.</li>
+</ul>
+
+<h3>Step 8. Listen</h3>
+<p>Play music you know, from any program. Then ask:</p>
+<ul>
+  <li><i>&ldquo;Switch the correction off&rdquo;</i>, and <i>&ldquo;switch it on&rdquo;</i>. Both are equally loud, so what you hear is the difference in tone.</li>
+  <li><i>&ldquo;Show me the report.&rdquo;</i> It has the curves before and after.</li>
+</ul>
+<p>The correction stays on for everything Windows plays through these speakers, also after a restart, until you switch it off.</p>
+<div class="scroll"><table>
+  <tr><th>The assistant says</th><th>It means</th></tr>
+  <tr><td>Unevenness, in dB</td><td>How far some notes come out louder or softer than others. Lower is better: about 1 is very even, 3 is usual in a room.</td></tr>
+  <tr><td>Measured, or expected</td><td>Measured was heard by the microphone. Expected is a calculation.</td></tr>
+  <tr><td>200 to 8000 Hz</td><td>What is corrected: voices and most instruments. The bass below is left as it is unless you ask for it.</td></tr>
+  <tr><td>dB over the noise</td><td>How clearly the sound stood out. 40 or more is good; under 25 is not usable.</td></tr>
+  <tr><td>Not installed: it does not help both speakers</td><td>The check found no clear gain, so nothing was changed. Measuring again, more carefully placed, is the thing to try.</td></tr>
+</table></div>
+
+<h3>Things you can say at any time</h3>
+<ul>
+  <li><i>&ldquo;Stop.&rdquo;</i> The sound ends within a second of the assistant acting on it, and nothing plays again until you agree. Turning the volume down is quicker.</li>
+  <li><i>&ldquo;Where did we leave off?&rdquo;</i> An unfinished session can be continued, also on another day.</li>
+  <li><i>&ldquo;Is the last measurement any good?&rdquo;</i></li>
+  <li><i>&ldquo;Go back to the previous correction.&rdquo;</i></li>
+  <li><i>&ldquo;What changed between the last two sessions?&rdquo;</i>, for example after you put up sound-absorbing panels.</li>
+  <li><i>&ldquo;Measure, but do not install anything.&rdquo;</i></li>
+  <li><i>&ldquo;Explain that more simply.&rdquo;</i></li>
+</ul>
+
+<h3>If something goes wrong</h3>
+<p>Tell the assistant what you see or hear. It can look for itself. The usual cases:</p>
+<div class="scroll"><table>
+  <tr><th>What happens</th><th>What to do</th></tr>
+  <tr><td>The assistant does not know what speakercal is</td><td>It is not in the right folder. Start a new session and choose the folder that has <code>AGENTS.md</code> in it.</td></tr>
+  <tr><td>The microphone is not connected</td><td>Pull it out, plug it into another USB port, and say so.</td></tr>
+  <tr><td>The speakers are not connected</td><td>Switch them on, check that Windows can play a song through them, and say so.</td></tr>
+  <tr><td>Too little over the noise</td><td>Switch off fans and air conditioning, close the windows, or turn the volume up a little and begin a new session.</td></tr>
+  <tr><td>The recording is clipped</td><td>It is too loud. Turn the volume down and begin a new session.</td></tr>
+  <tr><td>The window is open</td><td>Close the speakercal window. Only one of the two can measure at a time.</td></tr>
+  <tr><td>The correction makes no difference</td><td>Ask: <i>&ldquo;Is Equalizer APO attached to my speakers, and is Windows playing to them?&rdquo;</i></td></tr>
+</table></div>
+
+<h3>Is it safe for my speakers?</h3>
+<p>The sweeps play at &minus;30 dBFS, far below the peaks of a song, and gentler still in the treble. The program refuses anything above its limits, whoever asks for it. The volume control is yours: do not turn it up beyond what the assistant asks for.</p>
+<p>The commands refuse to play until the assistant states that you agreed. The program cannot check that it asked you: that rests on the assistant.</p>
+
+<h3>Without the assistant, or beside it</h3>
+<p>Everything can also be done in the program's own window: see <a href="#home">Home and its pages</a>. Both work on the same sessions, so you can begin in one and go on in the other. One job is worth doing in the window before you measure, if the speakers can be moved: <a href="#live-response">Place</a> shows where they stand best.</p>
+<p>For the curious: the assistant's instructions are in <code>AGENTS.md</code>. To see what it sees, run <code>.venv/Scripts/python.exe -m speakercal.ai status</code>.</p>
+
+<h2 id="limits">20. Current limits</h2>
 <ul>
   <li><b>Distortion correction has been tested in simulation only</b> (see <a href="#distortion">section 17</a>), and so have the <a href="#guided">guided session</a>, the search for reflections, the comparison of sessions and the <a href="#live-response">live response</a>.</li>
   <li><b>The stream integrity test covers playback, in clock synchronization mode.</b> A music run has no such verdict; there, lost audio shows as an Explained figure far below 90%. Lost audio on the recording side has not been seen and is not tested for separately.</li>

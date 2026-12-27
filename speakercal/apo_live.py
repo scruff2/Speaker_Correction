@@ -165,8 +165,13 @@ def _described(path: Path, _mtime_ns: int, _size: int) -> dict:
 
 
 def _acts_together(a: str, b: str) -> bool:
-    """Whether two Device lines can both apply to one playback device. No Device line applies to all of them."""
-    return not a or not b or a.lower() == b.lower()
+    """Whether two Device lines can both apply to one playback device. No Device line applies to all of them.
+
+    A line applies when each of its words is in the device's name, so
+    "RR2160" and "RR2160 MkII Speakers" both apply to that receiver.
+    """
+    a, b = a.lower(), b.lower()
+    return all(w in b for w in a.split()) or all(w in a for w in b.split()) or not a or not b
 
 
 def _filled(st: LiveState) -> LiveState:
