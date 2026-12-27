@@ -19,6 +19,7 @@ from scipy.io import wavfile
 
 from .correct import log_grid, smooth_fractional_octave
 from .mic_cal import mic_title
+from .spl import SplScale
 from .sweep import SweepReport, load_sweep_capture
 
 PRE_S, POST_S = 0.1, 1.2  # of the exported impulse response, before and after the direct sound
@@ -140,11 +141,17 @@ def export_for_rew(rep: SweepReport, folder: Path, name: str) -> dict:
     h = rep.h_room * turn
     h = np.interp(f, rep.f, h.real) + 1j * np.interp(f, rep.f, h.imag)
     db = 20.0 * np.log10(np.maximum(np.abs(h), 1e-15))
-    mean = Trace(name, f, db).curve(0)  # every octave counting the same
-    db += TEXT_LEVEL_DB - level_in(*mean, (200.0, 8000.0))
+    spl = SplScale.from_info(rep.info)
+    if spl is not None:
+        # As REW shows a sweep: the level it had at the microphone.
+        db += rep.spec.level_dbfs - 10.0 * np.log10(2.0) + spl.offset_db
+        level = "Level: dB SPL at the microphone during the sweep, " + ("measured scale" if spl.measured else "approximate scale")
+    else:
+        db += TEXT_LEVEL_DB - level_in(*Trace(name, f, db).curve(0), (200.0, 8000.0))  # every octave counting the same
+        level = f"The level is not absolute: the mean from 200 to 8000 Hz is set to {TEXT_LEVEL_DB:.0f} dB"
     lines = [f"* {name}, exported by speakercal {datetime.now():%Y-%m-%d %H:%M}",
              f"* Response with the room, first 170 ms after the direct sound, no smoothing. {trace_of(rep).about}",
-             f"* The level is not absolute: the mean from 200 to 8000 Hz is set to {TEXT_LEVEL_DB:.0f} dB",
+             f"* {level}",
              "* Freq(Hz) SPL(dB) Phase(degrees)"]
     lines += [f"{a:.4f} {b:.3f} {c:.2f}" for a, b, c in zip(f, db, np.degrees(np.angle(h)))]
     txt = folder / f"{name}.txt"

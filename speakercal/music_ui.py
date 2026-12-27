@@ -22,7 +22,7 @@ from .music import (
     load_music_capture, save_music_capture, steady_lag_points,
 )
 from .signals import lin_to_db
-from .mic_cal import INFO_KEY, mic_title
+from .mic_cal import mic_title
 from .ui_common import BAD, CAPTURE_DIR, CH1, CH2, DIM, GOOD, RES, WARN, fmt_time, mic_readout, set_log_freq_ticks
 
 
@@ -392,7 +392,7 @@ class MusicPanel:
         chan, excl, band = win.cb_chan.currentIndex(), win.chk_excl.isChecked(), self._band()
         passes = self.sp_passes.value()
         corr = self._correction_to_apply()
-        mic = win.mic_cal()
+        about_mic = win.mic_info()  # kept in the capture, so loading it gives the same result
 
         def job():
             from .audio_io import play_record
@@ -419,8 +419,7 @@ class MusicPanel:
                     "in_mode": "shared" if "shared" in modes_in else cap.in_mode,
                     "stream_flags": flags, "passes": passes, "correction": corr.name if corr else "none",
                     "channel": ("Left", "Right")[chan] if chan in (0, 1) else f"Channel {chan}"}
-            if mic is not None:
-                info[INFO_KEY] = mic.to_info()  # kept in the capture, so loading it gives the same result
+            info.update(about_mic)
             recs = [c.rec for c in caps]
             original = music if corr else None
             rep = analyze_passes(sched, recs, fs_rec, info, band, corr, trim_db, original)

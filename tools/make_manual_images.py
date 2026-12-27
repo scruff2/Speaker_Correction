@@ -246,7 +246,77 @@ def sweep_mode(win, settle, full, panel):
     settle()
     test.grab().save(str(OUT / "distortion.png"))
     test.close()
+    level_check(win, settle)
+    guided_session(win, settle)
     win.set_mode(0)
+
+
+def level_check(win, settle):
+    """The Level check window on a simulated speaker and microphone. The names and the loudness scale are those of real ones."""
+    import numpy as np
+
+    from speakercal import audio_io
+    from speakercal.level import band_noise
+    from speakercal.spl import SplScale
+
+    class Loop:
+        def __init__(self, *_a, **_k):
+            self.noise, self.at, self.gain, self.rng = 0.03 * band_noise(48000), 0, 0.0, np.random.default_rng(0)
+
+        def start(self):
+            pass
+
+        stop = start
+
+        def sound_on(self):
+            self.gain = 1.0
+
+        def read(self):
+            n = 4800
+            x = self.gain * self.noise[(self.at + np.arange(n)) % len(self.noise)] + self.rng.normal(0.0, 6e-5, n)
+            self.at += n
+            return x
+
+    was, scale, sens, audio_io.LiveLoop = audio_io.LiveLoop, win.spl_scale, win.mic_cal, Loop
+    win.spl_scale = lambda mic=None: SplScale(117.1, True, 0.0, "exclusive", "2026-12-26 12:00")
+    win.open_level()
+    w = win.level_window
+    w.lbl_dev.setText("Output: Speakers, Left (0)    Input: Microphone (UMIK-1)    exclusive mode    (simulated)")
+    w.start()
+    w.timer.stop()
+    for _ in range(40):
+        w._tick()
+    w.btn_scale.setEnabled(True)
+    settle()
+    w.grab().save(str(OUT / "level_check.png"))
+    w.stop()
+    w.close()
+    audio_io.LiveLoop, win.spl_scale, win.mic_cal = was, scale, sens
+
+
+def guided_session(win, settle):
+    """The guided session's window, part of the way through a simulated session."""
+    import tempfile
+
+    from speakercal import guided, guided_ui
+
+    real = guided_ui.ROOT
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        guided_ui.ROOT = Path(tmp)
+        w = win.open_study("guided")
+        s = guided.Session.new(Path(tmp), w.settings(), simulated=True)
+        s.record("setup", guided.check_setup({"simulated": True}))
+        for key in ("clock", "spot_1", "spot_2", "spot_3"):
+            s.record(key, guided.run_step(s, guided.SimRig(), key))
+        s.skip("close_left")
+        s.skip("close_right")
+        w.open_session(s)
+        w.key = "spot_3"
+        w.refresh()
+        settle()
+        w.grab().save(str(OUT / "guided.png"))
+        w.close()
+    guided_ui.ROOT = real
 
 
 if __name__ == "__main__":

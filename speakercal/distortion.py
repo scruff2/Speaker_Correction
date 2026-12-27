@@ -62,6 +62,7 @@ from .correct import smooth_fractional_octave
 from .mic_cal import MicCalibration
 from .music import build_music_schedule
 from .signals import MarkerSpec, Schedule, db_to_lin, lin_to_db
+from .spl import SplScale
 from .sweep import (DEFAULT_PILOT_DBFS, DEFAULT_PILOT_HZ, MARKER_DBFS, MAX_SWEEP_DBFS, SweepSpec, _window, on_playback_clock,
                     pilot_signal, sweep_signal)
 
@@ -277,6 +278,13 @@ class Distortion:
     products_db: list  # for each pair: (f1, f2, level of its sum and difference tones relative to the two tones)
     drift_ppm: float
     rec_peak: float
+    tone_dbfs: np.ndarray | None = None  # the fundamental's rms level at the microphone, on f
+    scale: SplScale | None = None  # what that is in dB SPL
+
+    def tone_spl(self, lo: float, hi: float) -> float:
+        if self.scale is None or self.tone_dbfs is None:
+            return float("nan")
+        return float(np.median(self.tone_dbfs[(self.f >= lo) & (self.f < hi)])) + self.scale.offset_db
 
     def band(self, lo: float, hi: float, n: int, own: bool = False) -> float:
         v = (self.own_db if own else self.hd_db)[n][(self.f >= lo) & (self.f < hi)]
@@ -365,7 +373,8 @@ def analyze(schedule: Schedule, spec: TestSpec, rec: np.ndarray, fs_rec: int, in
         extra = sum(abs(lab.tone(y, span, f)) ** 2 for f in _products(a, b))
         prods.append((a, b, float(10 * np.log10(max(extra, 1e-30) / max(tones, 1e-30)))))
     return Distortion(spec=spec, fs=lab.fs, y=y, f=g, hd_db=hd, own_db=own, noise_db=noise_db, products_db=prods,
-                      drift_ppm=clock.drift_ppm, rec_peak=peak)
+                      drift_ppm=clock.drift_ppm, rec_peak=peak, scale=SplScale.from_info(info),
+                      tone_dbfs=10 * np.log10(np.maximum(fund, 1e-30)) + spec.level_dbfs - 10 * np.log10(2.0))
 
 
 def fit_model(rep: Distortion, fs_play: int, label: str = "", info: dict | None = None) -> DistortionModel:

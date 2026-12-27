@@ -99,6 +99,11 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.act_level.setShortcut("Ctrl+K")
         self.act_level.setStatusTip("Play a steady noise and watch the microphone's level, to set the volume before a measurement")
         self.act_level.triggered.connect(self.open_level)
+        self.act_guided = tools.addAction("&Guided session...")
+        self.act_guided.setShortcut("Ctrl+G")
+        self.act_guided.setStatusTip("The whole measurement of both speakers, step by step, with a before-and-after report")
+        self.act_guided.triggered.connect(lambda: self.open_study("guided"))
+        self.btn_guided.clicked.connect(lambda: self.open_study("guided"))
         tools.addSeparator()
         self.act_live = tools.addAction("&Live correction...")
         self.act_live.setShortcut("Ctrl+L")
@@ -110,7 +115,7 @@ class ScopeWindow(QtWidgets.QMainWindow):
 
     def open_level(self):
         """The level check: a steady noise and a live meter, on the devices chosen here."""
-        if self.worker is not None and self.worker.isRunning():
+        if (self.worker is not None and self.worker.isRunning()) or self.study_running():
             self._status("A measurement is running: wait for it to finish", WARN)
             return
         from .level_ui import LevelCheckWindow
@@ -128,16 +133,22 @@ class ScopeWindow(QtWidgets.QMainWindow):
                 from .compare_ui import CompareWindow as Window
             elif which == "decay":
                 from .decay_ui import DecayWindow as Window
+            elif which == "guided":
+                from .guided_ui import GuidedWindow as Window
             else:
                 from .distortion_ui import DistortionWindow as Window
             self.study[which] = Window(self)
         w = self.study[which]
-        if which != "distortion" and self.sweep.report is not None and not w.traces:
+        if which in ("compare", "decay") and self.sweep.report is not None and not w.traces:
             w.add_from_screen()
         w.show()
         w.raise_()
         w.activateWindow()
         return w
+
+    def study_running(self) -> bool:
+        """Whether one of those windows is measuring just now: the devices are then taken."""
+        return any(which in self.study and self.study[which].busy() for which in ("distortion", "guided"))
 
     def open_live(self):
         """The switch for the correction installed in Equalizer APO. It is a window of its own, not owned
@@ -211,6 +222,10 @@ class ScopeWindow(QtWidgets.QMainWindow):
             "level would achieve.")
         self.btn_level.clicked.connect(self.open_level)
         f.addRow("", self.btn_level)
+        self.btn_guided = QtWidgets.QPushButton("Guided session...")
+        self.btn_guided.setToolTip("The whole measurement of both speakers, one step at a time: clock check, distortion close to\n"
+                                   "each speaker, five places at the seat, corrections, and a before-and-after report.")
+        f.addRow("", self.btn_guided)
         self.level_window = None
         lay.addWidget(dev)
         self.cal_settings = CAPTURE_DIR.parent / "correct_songs_settings.json"
@@ -511,6 +526,24 @@ class ScopeWindow(QtWidgets.QMainWindow):
         cal = self.cb_cal.currentData()
         return cal if hasattr(cal, "to_info") else None
 
+    def spl_scale(self, mic=None):
+        """What the microphone's level stands for in dB SPL at its present volume in Windows, or None."""
+        from .batch import load_settings
+        from .spl import for_device
+
+        mic = mic or self.mic_cal()
+        return for_device(self.cb_in.currentText(), mic.sens_db if mic else None, self.chk_excl.isChecked(),
+                          load_settings(self.cal_settings))
+
+    def mic_info(self, mic=None) -> dict:
+        """What a run's info keeps about the microphone: its calibration (the chosen one, or `mic`) and its dB SPL scale."""
+        from . import mic_cal, spl
+
+        mic = mic or self.mic_cal()
+        scale = self.spl_scale(mic)
+        return {**({mic_cal.INFO_KEY: mic.to_info()} if mic is not None else {}),
+                **({spl.INFO_KEY: scale.to_info()} if scale is not None else {})}
+
     # ------------------------------------------------------------------ jobs
     def _stimulus(self):
         spec = MarkerSpec(level_dbfs=self.sp_mlev.value())
@@ -524,6 +557,9 @@ class ScopeWindow(QtWidgets.QMainWindow):
     def _start(self, job, message, on_ok=None):
         """Run `job` on a worker thread; `on_ok` receives its result on the GUI thread."""
         if self.worker is not None and self.worker.isRunning():
+            return
+        if self.study_running():
+            self._status("Another window is measuring: wait for it to finish", WARN)
             return
         for b in self.busy_widgets:
             b.setEnabled(False)

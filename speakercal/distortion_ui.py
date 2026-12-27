@@ -7,7 +7,6 @@ from PySide6 import QtCore, QtWidgets
 
 from .distortion import (BANDS, MAX_SWEEP_DBFS, PAIRS, PROBE_GAP_S, PROBE_S, TAIL_S, LevelRun, TestSpec, hardware_player,
                          run_levels, save_recording, simulated_player)
-from .mic_cal import INFO_KEY
 from .sweep_ui import CORRECTION_DIR
 from .ui_common import BAD, CAPTURE_DIR, CH2, DIM, GOOD, JobRunner, RES, WARN, freq_plot
 
@@ -136,7 +135,7 @@ class DistortionWindow(QtWidgets.QDialog, JobRunner):
 
     def run_hardware(self):
         win = self.win
-        out_dev, in_dev, mic = win.cb_out.currentData(), win.cb_in.currentData(), win.mic_cal()
+        out_dev, in_dev = win.cb_out.currentData(), win.cb_in.currentData()
         if out_dev is None or in_dev is None:
             self.say("Select an output and an input device on the front panel", BAD)
             return
@@ -144,7 +143,7 @@ class DistortionWindow(QtWidgets.QDialog, JobRunner):
             self.say("A measurement is running: wait for it to finish", WARN)
             return
         play = hardware_player(out_dev, in_dev, FS, win.cb_chan.currentIndex(), win.chk_excl.isChecked(),
-                               {INFO_KEY: mic.to_info()} if mic is not None else {})
+                               win.mic_info())
         by_level = iter(self.specs())
         last = [None]
 
@@ -215,6 +214,11 @@ class DistortionWindow(QtWidgets.QDialog, JobRunner):
     def _fill_table(self, plain, corrected):
         head = ["dB relative to the tones", *(f"{d.spec.level_dbfs:.0f} dBFS" for d in plain)] + (["corrected", "lower by"] if corrected else [])
         rows = []
+        if plain and plain[-1].scale is not None:
+            for lo, hi in BANDS[:2]:
+                about = "" if plain[-1].scale.measured else "about "
+                rows.append((f"{lo:.0f} to {hi:.0f} Hz, the tone itself, {about}dB SPL", [d.tone_spl(lo, hi) for d in plain],
+                             corrected.tone_spl(lo, hi) if corrected else None))
         for lo, hi in BANDS:
             for n, name in ((2, "2nd harmonic"), (3, "3rd harmonic")):
                 rows.append((f"{lo:.0f} to {hi:.0f} Hz, {name}", [d.band(lo, hi, n) for d in plain], corrected.band(lo, hi, n) if corrected else None))

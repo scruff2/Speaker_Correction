@@ -29,6 +29,9 @@ the recording with what was played.
 - **Compare.** Lays sweeps over each other, and exchanges measurements with REW.
 - **Decay.** A map of how each frequency rings in the room, and reverberation time in
   third octaves, for one sweep or two (before and after panels).
+- **Guided session.** Leads through the whole measurement of a pair of speakers, checks
+  each step, and writes a before-and-after report. Tested in simulation only so far.
+- **Loudness in dB SPL**, with a UMIK-1 and its calibration file.
 
 The full description is in **`speakercal User Manual.html`** (open it in a browser).
 
@@ -71,6 +74,7 @@ py -3.12 -m venv .venv
   of commercial music.
 - `corrected/`: corrected copies of whole songs.
 - `rew/`: sweeps exported for REW.
+- `sessions/`: guided sessions and their reports.
 - `.venv/`: the Python environment; recreate it with the commands above.
 
 `tools/make_manual_images.py` renders some of the manual's pictures from files in
@@ -78,6 +82,6 @@ py -3.12 -m venv .venv
 
 ## Hardware used so far
 
-Outlaw RR2160 Mk II receiver on USB, Magnepan LRS+ speakers, and a fifine USB
-microphone standing in for a calibrated measurement microphone. Microphone
-calibration files are not applied yet, so levels are relative, not absolute.
+Outlaw RR2160 Mk II receiver on USB with Magnepan LRS+ speakers, and a JBL PartyBox
+over Bluetooth. Microphones: a miniDSP UMIK-1 with its calibration files, and before
+it a fifine USB microphone, whose response is not known.

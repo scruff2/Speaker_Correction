@@ -260,6 +260,13 @@ class SweepReport:
         g, db = smoothed_response_db(self.f, self.h_room)
         return flatness_db(g, db, self.band)
 
+    def tone_dbfs(self, lo: float = 500.0, hi: float = 2000.0) -> float:
+        """The sweep's rms level at the microphone from lo to hi, dBFS, the room's share included."""
+        sel = (self.f >= lo) & (self.f <= hi)
+        w = 1.0 / self.f[sel]  # every octave counts the same
+        p = np.abs(self.h_room[sel]) ** 2 * self.spec.amplitude(self.f[sel]) ** 2 / 2.0
+        return float(10.0 * np.log10(max(float(np.sum(p * w) / np.sum(w)), 1e-30)))
+
     def hd_at(self, n: int, hz: float) -> float:
         i = int(np.argmin(np.abs(self.hd_f - hz)))
         v = self.hd_db[n][i] if n in self.hd_db else float("nan")

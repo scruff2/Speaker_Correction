@@ -27,6 +27,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.signal import butter, sosfilt, sosfilt_zi
 
+from .spl import a_weighting
 from .sweep import MAX_SWEEP_DBFS
 
 BAND = (200.0, 8000.0)
@@ -76,6 +77,7 @@ class Reading:
     noise_dbfs: float  # the room alone, in band (NaN until it has been listened to)
     over_noise_db: float
     sweep_snr_db: float  # what a sweep at the same level would read as Direct sound over noise
+    a_dbfs: float = float("nan")  # the level with the A weighting, whole band
 
     def verdict(self) -> tuple[str, str]:
         """What to do, in a line, and how to take it: good, warn, bad or dim."""
@@ -104,6 +106,9 @@ class LevelMeter:
         self.signal_crest_db = float(signal_crest_db)
         self._sos = butter(4, [band[0], min(band[1], 0.45 * fs)], btype="band", fs=fs, output="sos")
         self._zi = sosfilt_zi(self._sos) * 0.0
+        self._a_sos = a_weighting(fs)
+        self._a_zi = np.zeros((len(self._a_sos), 2))
+        self._a_recent = np.zeros(0)
         self._win = max(1, int(window_s * fs))
         self._hold = max(1, int(peak_hold_s * fs))
         self._recent = np.zeros(0)  # in-band samples, the last window's worth
@@ -119,6 +124,8 @@ class LevelMeter:
             return
         y, self._zi = sosfilt(self._sos, x, zi=self._zi)
         self._recent = np.concatenate([self._recent, y])[-self._win :]
+        a, self._a_zi = sosfilt(self._a_sos, x, zi=self._a_zi)
+        self._a_recent = np.concatenate([self._a_recent, a])[-self._win :]
         self._raw = np.concatenate([self._raw, x])[-self._hold :]
         self._all_sq += float(np.sum(y * y))
         self._all_n += len(y)
@@ -130,6 +137,13 @@ class LevelMeter:
         self._all_sq, self._all_n = 0.0, 0
         return self.noise_rms
 
+    def since_mark_dbfs(self) -> float:
+        """The level in the band, averaged since the last mark."""
+        return _db(np.sqrt(self._all_sq / max(self._all_n, 1)))
+
+    def mark(self) -> None:
+        self._all_sq, self._all_n = 0.0, 0
+
     def reading(self) -> Reading:
         level = float(np.sqrt(np.mean(self._recent**2))) if len(self._recent) else 0.0
         peak = float(np.max(np.abs(self._raw))) if len(self._raw) else 0.0
@@ -137,4 +151,4 @@ class LevelMeter:
         # A sweep with the same peaks sits higher in this band than the noise does, by the difference in crest.
         sweep = over + (self.signal_crest_db - SWEEP_CREST_DB) + SWEEP_GAIN_DB
         return Reading(_db(level), _db(peak), _db(self.noise_rms) if self.noise_rms == self.noise_rms else float("nan"),
-                       over, sweep)
+                       over, sweep, _db(np.sqrt(np.mean(self._a_recent**2))) if len(self._a_recent) else float("nan"))

@@ -56,6 +56,13 @@ def _add_calibration(args, in_name: str, info: dict) -> bool:
     if mic is not None:
         info[INFO_KEY] = mic.to_info()
         print(f"Microphone calibration: {mic.title}")
+        from . import spl
+        from .batch import load_settings
+
+        scale = spl.for_device(in_name, mic.sens_db, not getattr(args, "shared", False),
+                               load_settings(CAPTURE_DIR.parent / "correct_songs_settings.json"))
+        if scale is not None:
+            info[spl.INFO_KEY] = scale.to_info()
     elif "umik" in in_name.lower():
         print("Microphone calibration: none. This is the measurement microphone: its file is not being applied.")
     return True

@@ -22,8 +22,7 @@ phase, which is what a microphone capsule's response very nearly is. The
 filter that removes it is then minimum phase too: no pre-ringing, no delay,
 and the timing of the recording is not disturbed.
 
-The sensitivity figure is read and kept but not used: levels here are relative
-to digital full scale, not sound pressure.
+The sensitivity figure is what turns levels into sound pressure: see spl.py.
 """
 from __future__ import annotations
 

@@ -83,6 +83,8 @@ def _agree(reports: list[SweepReport], what: str, values: list[str], why: str = 
 def check_alike(reports: list[SweepReport]) -> None:
     """Raise ValueError unless the sweeps differ in microphone position only, as far as they record it."""
     info = [r.info for r in reports]
+    if any(i.get("played_correction") for i in info):
+        raise ValueError("a sweep that was played through a correction shows the corrected sound: average plain sweeps only")
     _agree(reports, "the channel", [i.get("channel", "") for i in info])
     _agree(reports, "the output device", [i.get("out_device", "") for i in info])
     _agree(reports, "the microphone", [i.get("in_device", "") for i in info])

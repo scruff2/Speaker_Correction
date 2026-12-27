@@ -22,7 +22,8 @@ from PySide6 import QtCore, QtWidgets
 
 from .correct import design_correction, smoothed_response_db
 from .dips import of_sweep
-from .mic_cal import INFO_KEY, mic_title
+from .mic_cal import mic_title
+from .spl import SplScale
 from .sweep import (
     DEFAULT_PILOT_DBFS, DEFAULT_PILOT_HZ, DEFAULT_SWEEP_DBFS, MAX_SWEEP_DBFS, SweepReport, SweepSpec, analyze_sweep,
     build_sweep_schedule, load_sweep_capture, regate, save_sweep_capture,
@@ -261,6 +262,7 @@ class SweepPanel:
         group("Sweep", [
             ("range", "Range, length"),
             ("level", "Level / treble relief"),
+            ("spl", "At the microphone"),
         ])
         group("Quality", [
             ("markers", "Markers found"),
@@ -289,6 +291,8 @@ class SweepPanel:
             ("mic", "Mic calibration"),
             ("src", "Source"),
         ])
+        self.meas["spl"].setToolTip("How loud the sweep was at the microphone as it passed 500 Hz to 2 kHz. 'about': worked out from\n"
+                                    "the microphone's volume in Windows. Measure the scale in Level check to be sure of it.")
         self.meas["steps"].setToolTip(
             "Single samples the recording lost (-1) or repeated (+1), found from the timing pilot and undone\n"
             "before analysis, each with the frequency the sweep was at. 'about': it fell while the sweep hid\n"
@@ -331,7 +335,7 @@ class SweepPanel:
             win._status(f"Sweep: {err}", BAD)
             return
         chan, excl, gate = win.cb_chan.currentIndex(), win.chk_excl.isChecked(), float(self.sp_gate.value())
-        mic = win.mic_cal()
+        about_mic = win.mic_info()  # kept in the capture, so loading it gives the same result
 
         def job():
             from .audio_io import play_record
@@ -344,8 +348,7 @@ class SweepPanel:
             info = {"source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
                     "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
                     "channel": ("Left", "Right")[chan] if chan in (0, 1) else f"Channel {chan}"}
-            if mic is not None:
-                info[INFO_KEY] = mic.to_info()  # kept in the capture, so loading it gives the same result
+            info.update(about_mic)
             # Saved before it is analysed, so a recording is never lost to a refused analysis.
             saved = save_sweep_capture(CAPTURE_DIR, spec, fs, cap.rec, fs_rec, {}, info)
             try:
@@ -392,6 +395,9 @@ class SweepPanel:
         rep = self.report
         if rep is None:
             self.win._status("Correction: run or load a sweep first", BAD)
+            return
+        if rep.info.get("played_correction"):
+            self.win._status("Correction: this sweep was played through one already. Use a plain sweep", BAD)
             return
         source = Path(rep.info.get("saved_to") or rep.info.get("loaded_from") or "").name
         about = dict(max_boost_db=self.sp_boost.value(), source=source, label=rep.info.get("channel", ""), mic=mic_title(rep.info))
@@ -541,6 +547,8 @@ class SweepPanel:
         info = rep.info
         self._set("range", f"{s['sweep_hz'][0]:.0f} Hz - {s['sweep_hz'][1] / 1000:.0f} kHz, {s['sweep_s']:.0f} s")
         self._set("level", f"{s['level_dbfs']:.0f} dBFS / {s['treble_relief_db']:.0f} dB")
+        scale = SplScale.from_info(info)
+        self._set("spl", scale.text(rep.tone_dbfs()) if scale else "not known", None if scale and scale.measured else DIM)
         found_all = s["markers_found"] == s["markers_total"]
         self._set("markers", f"{s['markers_found']} / {s['markers_total']}", GOOD if found_all else BAD)
         self._set("drift", f"{s['drift_ppm']:+.2f} ppm")

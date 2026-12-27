@@ -14,3 +14,5 @@ correct_songs_settings.json
 equalizer_apo/
 # measurements exported for REW
 rew/
+# guided sessions: results and reports
+sessions/
