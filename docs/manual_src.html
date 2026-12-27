@@ -90,7 +90,7 @@
     <li><a href="#overview">Overview</a></li>
     <li><a href="#hardware">Hardware setup and data flow</a></li>
     <li><a href="#start">Starting the software</a></li>
-    <li><a href="#tour">Front panel tour</a></li>
+    <li><a href="#tour">Instruments: front panel tour</a></li>
     <li><a href="#controls">Controls</a></li>
     <li><a href="#running">Running a measurement</a></li>
     <li><a href="#plots">Reading the plots</a></li>
@@ -114,6 +114,7 @@
 <p class="lead">Loudspeaker measurement and correction with a USB microphone and no shared clock: clock synchronization, comparison of a played song with its recording, analysis of what differs, and a linear correction, behind an oscilloscope-style front panel.</p>
 <div class="scroll"><table>
   <tr><th>To do this</th><th>Use</th><th>Read</th></tr>
+  <tr><td>Go from a pair of speakers to a correction, one page after the other</td><td>Home</td><td><a href="#home">Home and its pages</a></td></tr>
   <tr><td>Check that a microphone's clock is good enough to measure with</td><td>Clock synchronization mode</td><td>Sections 4 to 9, and 13</td></tr>
   <tr><td>Play a song and see how closely the recording follows it</td><td>Music run mode</td><td><a href="#music-run">Making a music run</a></td></tr>
   <tr><td>Find out how much of the difference is room, noise or possible distortion</td><td>Music run mode, two passes</td><td><a href="#music-split">Splitting the residual</a></td></tr>
@@ -132,7 +133,7 @@
   <li><b>A rate error.</b> The two clocks differ by tens of parts per million (ppm), so the recording slowly slides against the signal that was played.</li>
 </ul>
 <p>This software measures both and removes them. It plays a schedule of marker chirps and tone segments, finds the markers in the recording, fits the relationship between the two clocks, and resamples the recording onto the playback timebase. After that, the recording and the original signal can be compared sample for sample, which every later stage (frequency response, distortion measurement, model fitting) depends on.</p>
-<p>The front panel shows the result the way a test instrument would: two channels against time, cursors, a spectrum, and a set of numeric readouts with pass and fail colours.</p>
+<p>The program opens on <a href="#home">Home</a>, which leads through the job. Everything it uses is also there by itself, under Instruments. That front panel shows results the way a test instrument would: two channels against time, cursors, a spectrum, and a set of numeric readouts with pass and fail colours.</p>
 
 <h2 id="hardware">2. Hardware setup and data flow</h2>
 <figure>
@@ -227,12 +228,45 @@
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.scope_ui --load "captures\sync_YYYYMMDD_HHMMSS.npz"</code></pre>
 <div class="scroll"><table>
   <tr><th>Option</th><th>Meaning</th></tr>
-  <tr><td><code>--mode clock</code>, <code>--mode music</code> or <code>--mode sweep</code></td><td>The mode to start in. Without it the program starts in clock synchronization mode.</td></tr>
+  <tr><td><code>--mode clock</code>, <code>--mode music</code> or <code>--mode sweep</code></td><td>Start in Instruments, in this mode. Without it the program starts on Home.</td></tr>
+  <tr><td><code>--page NAME</code></td><td>The page to start on: <code>home</code>, <code>setup</code>, <code>place</code>, <code>measure</code>, <code>correct</code>, <code>listen</code> or <code>instruments</code>.</td></tr>
   <tr><td><code>--load FILE</code></td><td>Open a saved capture. The mode follows the file. A long music capture takes a while to appear, because it is analysed again as it loads.</td></tr>
   <tr><td><code>--lower coherence</code> or <code>--lower sweep</code></td><td>Music run mode: what the lower-left plot shows at start. <code>sweep</code> is the residual against model length.</td></tr>
   <tr><td><code>--size W H</code></td><td>Window size. Without it the window is fitted to the screen.</td></tr>
   <tr><td><code>--screenshot FILE</code></td><td>Render the window to a PNG file and exit.</td></tr>
 </table></div>
+<h3 id="home">Home and its pages</h3>
+<p>The window has a page for each job, in the order they are done, and Home shows how far you have got. <b>Continue</b> goes to the next thing to do; by itself it plays nothing.</p>
+<figure><img src="images/home.png" alt="The Home page, part of the way through a simulated session"><figcaption>Home, part of the way through a simulated session. Each line is a job with its result so far, and a click on it opens its page.</figcaption></figure>
+<div class="scroll"><table>
+  <tr><th>Page</th><th>What it is for</th></tr>
+  <tr><td>Home (Ctrl+1)</td><td>What is done and what comes next. New session, an earlier session, the report, and <b>Try it simulated</b>, which goes through everything without a sound.</td></tr>
+  <tr><td>Set up (Ctrl+2)</td><td>The speakers, the microphone and its calibration, the volume and the path, each with what is right or wrong about it.</td></tr>
+  <tr><td>Place (Ctrl+3)</td><td>Where the speakers stand best: the <a href="#live-response">live response</a>. It can be skipped.</td></tr>
+  <tr><td>Measure (Ctrl+4)</td><td>The clock check, the distortion of each speaker and five places at the seat.</td></tr>
+  <tr><td>Correct (Ctrl+5)</td><td>Makes the corrections, then measures before and after.</td></tr>
+  <tr><td>Listen (Ctrl+6)</td><td>What stands between Windows and the speakers just now, and the way to <a href="#live-correction">Live correction</a> and <a href="#correct-songs">Correct songs</a>.</td></tr>
+  <tr><td>Instruments (Ctrl+7)</td><td>The full front panel, with every control and readout. See <a href="#tour">section 4</a>.</td></tr>
+</table></div>
+<p>The strip at the top shows what is connected on every page. Green is in order, amber is worth a look, red has to be put right before measuring. A click opens Set up, or the level check for the volume.</p>
+<h3 id="setup-page">Set up</h3>
+<figure><img src="images/setup.png" alt="The Set up page with everything in order"><figcaption>Set up with everything in order.</figcaption></figure>
+<ul>
+  <li><b>What you choose is remembered.</b> A device that is missing next time is reported as not connected, and nothing is taken in its place. Switch it on or plug it in and press <b>Look again</b>.</li>
+  <li><b>The laptop's own microphone is refused,</b> and so is any other that is not the UMIK-1. A sweep recorded with one looks like any other sweep, but the microphone's errors would go into the corrections.</li>
+  <li><b>The volume counts as set for the day,</b> and for the speakers it was set with, once <a href="#level-check">Level check</a> was stopped with a good level.</li>
+</ul>
+<h3 id="measure-page">Measure and Correct</h3>
+<figure><img src="images/measure.png" alt="The Measure page after the second place at the seat"><figcaption>Measure after the second place at the seat. Left: what to do next, and the one button for it. Right: how the last one came out. Grey: the other places.</figcaption></figure>
+<ul>
+  <li><b>The green button does what is next.</b> It says when it will play a sound. While it runs it becomes <b>Stop after this sound</b>.</li>
+  <li><b>The verdict comes first,</b> in one line, with its main reason. <b>Details</b> shows everything that was checked.</li>
+  <li><b>Response, Impulse, Distortion and Decay</b> show the same two sweeps in four ways. Reading them for Impulse and Distortion takes a few seconds the first time.</li>
+  <li><b>The row at the top</b> holds the steps. A click on a finished one shows its result; a click on another makes it the next to be done.</li>
+  <li><b>Open in Instruments</b> loads the sweep into Sweep mode, for every other readout.</li>
+  <li><b>From two places on</b> the corrections can be made. Five are better.</li>
+  <li><b>These are the steps of the <a href="#guided">guided session</a>,</b> which describes each of them. Its own window shows the same session.</li>
+</ul>
 <h3>Before the first acquisition</h3>
 <ul>
   <li><b>Set the system volume to a moderate level.</b> The stimulus is played at the levels shown in the Stimulus group, relative to digital full scale.</li>
@@ -240,34 +274,35 @@
   <li><b>Keep the room quiet and the microphone still</b> for the roughly 12 seconds a default run takes.</li>
 </ul>
 
-<h2 id="tour">4. Front panel tour</h2>
+<h2 id="tour">4. Instruments: front panel tour</h2>
+<p>Everything in this section is on the <b>Instruments</b> page (Ctrl+7).</p>
 <figure>
   <div class="tour">
     <img src="images/full_tour.png" alt="The complete front panel showing a real capture">
-    <b style="left:22.4%;top:3.1%">1</b>
-    <b style="left:22.4%;top:9.3%">2</b>
-    <b style="left:22.4%;top:33.9%">3</b>
-    <b style="left:22.4%;top:54.2%">4</b>
-    <b style="left:22.4%;top:66.7%">5</b>
-    <b style="left:23.5%;top:98.4%">6</b>
-    <b style="left:76.8%;top:3.6%">7</b>
-    <b style="left:50.3%;top:41.9%">8</b>
-    <b style="left:76.8%;top:41.9%">9</b>
-    <b style="left:50.3%;top:67.8%">10</b>
-    <b style="left:76.8%;top:67.8%">11</b>
-    <b style="left:77.4%;top:94.3%">12</b>
-    <b style="left:98.6%;top:3.1%">13</b>
-    <b style="left:98.6%;top:16.6%">14</b>
-    <b style="left:98.6%;top:26.7%">15</b>
-    <b style="left:98.6%;top:35.2%">16</b>
-    <b style="left:98.6%;top:45.4%">17</b>
-    <b style="left:98.6%;top:55.5%">18</b>
+    <b style="left:31.2%;top:5.4%">1</b>
+    <b style="left:31.2%;top:11.5%">2</b>
+    <b style="left:31.2%;top:30.1%">3</b>
+    <b style="left:31.2%;top:50.4%">4</b>
+    <b style="left:31.2%;top:63.0%">5</b>
+    <b style="left:31.7%;top:98.4%">6</b>
+    <b style="left:76.9%;top:5.8%">7</b>
+    <b style="left:54.6%;top:43.1%">8</b>
+    <b style="left:76.9%;top:43.1%">9</b>
+    <b style="left:54.6%;top:68.4%">10</b>
+    <b style="left:76.9%;top:68.4%">11</b>
+    <b style="left:77.5%;top:94.3%">12</b>
+    <b style="left:98.6%;top:5.4%">13</b>
+    <b style="left:98.6%;top:18.8%">14</b>
+    <b style="left:98.6%;top:29.0%">15</b>
+    <b style="left:98.6%;top:37.5%">16</b>
+    <b style="left:98.6%;top:47.6%">17</b>
+    <b style="left:98.6%;top:57.8%">18</b>
   </div>
   <figcaption>The front panel in clock synchronization mode after a real acquisition: the left LRS+ through the receiver. The window is drawn taller than it opens, so that every group shows.</figcaption>
 </figure>
 <ol class="keyed">
   <li><b>Mode.</b> Clock synchronization (this section), Music run (section 15) or Sweep (section 16). The Devices group is shared; everything below it, the plots and the readouts change with the mode.</li>
-  <li><b>Devices.</b> Output device, output channel, input device, and exclusive mode. Below them, the windows that use them: <a href="#level-check">Level check</a>, <a href="#live-response">Live response</a> and the <a href="#guided">guided session</a>.</li>
+  <li><b>Devices.</b> Output device, output channel, input device, and exclusive mode. Below them, <a href="#level-check">Level check</a>.</li>
   <li><b>Stimulus.</b> Sample rate, number and spacing of markers, tone frequency and levels.</li>
   <li><b>Acquire.</b> SINGLE plays and records. Simulated chain needs no hardware. Load capture reopens a saved run.</li>
   <li><b>Display.</b> Which version of the recording CH2 shows, and whether CH2 is scaled to match CH1.</li>
@@ -293,12 +328,11 @@
     <h3 style="margin-top:0">Devices</h3>
     <div class="scroll"><table>
       <tr><th>Control</th><th>Meaning</th></tr>
-      <tr><td>Output</td><td>Playback device. Defaults to the Realtek speakers if present.</td></tr>
+      <tr><td>Output</td><td>Playback device. The one last chosen by hand; empty if that one is not connected. The first time, the one Windows plays to.</td></tr>
       <tr><td>Channel</td><td>Which output channel carries the stimulus. The other channel is sent silence, so only one speaker plays.</td></tr>
-      <tr><td>Input</td><td>Recording device. Defaults to the UMIK-1 measurement microphone if it is connected, else to the fifine microphone. It is recorded at its own default sample rate.</td></tr>
+      <tr><td>Input</td><td>Recording device. The UMIK-1 measurement microphone if it is connected, else the one last chosen by hand; empty if that one is not connected. It is recorded at its own default sample rate.</td></tr>
       <tr><td>Mic cal</td><td>The calibration file of the microphone on Input. Its curve is taken out of every sweep and music run. Chosen automatically for a UMIK; None for any other microphone. See <a href="#mic-cal">Microphone calibration</a>.</td></tr>
       <tr><td>Level check...</td><td>Opens a window that plays a steady noise and shows the microphone's level live, for setting the volume before a measurement. See <a href="#level-check">Setting the volume</a>.</td></tr>
-      <tr><td>Guided session...</td><td>Opens the step-by-step measurement of both speakers. See <a href="#guided">section 18</a>.</td></tr>
       <tr><td>WASAPI exclusive</td><td>Opens both devices directly, bypassing the Windows mixer, its resampler and enhancement software. If a device refuses exclusive mode the run stops with a message and nothing is played; the software does not switch to shared mode by itself. Untick the box to use shared mode, which sends the signal through the Windows mixer and its sample-rate converter. Shared mode is shown in amber under Streams.</td></tr>
     </table></div>
     <h3>Stimulus</h3>
@@ -432,16 +466,16 @@
   <li><b>It has not been checked against another instrument.</b> The arithmetic is tested, and it puts the room noise of earlier UMIK-1 recordings at a believable 26 to 37 dB. Compare it once with REW's SPL meter or a sound level meter.</li>
 </ul>
 
-<h3 id="live-response">Where to put the speakers: the Live response window</h3>
-<p><b>Live response...</b>, in the Devices group and under Tools (Ctrl+R), plays a steady noise and redraws the frequency response about three times a second while you move a speaker, the chair or the microphone. Use it before measuring for a correction: a dip that comes from the room should not be filled by a correction, but another position can remove it.</p>
-<figure><img src="images/live_response.png" alt="The Live response window with three positions kept"><figcaption>The Live response window in its simulated room. White: now. In colour: three positions that were kept. The shaded range is where the evenness is judged.</figcaption></figure>
+<h3 id="live-response">Where to put the speakers: the Live response</h3>
+<p>The live response, on the <b>Place</b> page (Ctrl+3 or Ctrl+R), plays a steady noise and redraws the frequency response about three times a second while you move a speaker, the chair or the microphone. Use it before measuring for a correction: a dip that comes from the room should not be filled by a correction, but another position can remove it.</p>
+<figure><img src="images/live_response.png" alt="The live response with three positions kept"><figcaption>The live response in its simulated room. White: now. In colour: three positions that were kept. The shaded range is where the evenness is judged.</figcaption></figure>
 <ol>
-  <li><b>Set the microphone</b> where your head is when you listen, on a stand, and leave it there. Choose Output, Input and Mic cal on the front panel, as for a sweep.</li>
+  <li><b>Set the microphone</b> where your head is when you listen, on a stand, and leave it there. Choose the devices on the <a href="#setup-page">Set up</a> page.</li>
   <li><b>Press START with the volume low,</b> keep quiet for the first 3 seconds, in which the room is listened to, and raise the volume until the dashed line, the room's noise, is well below the curve.</li>
   <li><b>Press Space to keep the present position.</b> It is measured for 4 seconds. If anything moved meanwhile it is not kept, and the window says so.</li>
   <li><b>Move one speaker,</b> step away, and press Space again. Moves of 20 to 40 cm are a good start. The large figure can be read from beside the speaker.</li>
   <li><b>Do the other speaker,</b> and then try <b>Both</b>, which is closest to what bass in music does.</li>
-  <li><b>Then measure,</b> with a sweep or the <a href="#guided">guided session</a>.</li>
+  <li><b>Then measure,</b> with <b>Go on to Measure</b>, or a single sweep.</li>
 </ol>
 <div class="scroll"><table>
   <tr><th>Item</th><th>Meaning</th></tr>
@@ -721,7 +755,9 @@
 <h2 id="files">12. Files and captures</h2>
 <div class="scroll"><table>
   <tr><th>Path</th><th>Contents</th></tr>
-  <tr><td><code>speakercal\scope_ui.py</code></td><td>The front panel</td></tr>
+  <tr><td><code>speakercal\scope_ui.py</code></td><td>The window with its pages, and the front panel under Instruments</td></tr>
+  <tr><td><code>speakercal\home_ui.py</code>, <code>measure_ui.py</code></td><td>The pages Home, Set up, Place and Listen; Measure and Correct</td></tr>
+  <tr><td><code>speakercal\journey.py</code>, <code>setup_state.py</code></td><td>Which job comes next, and whether the right devices are connected</td></tr>
   <tr><td><code>speakercal\audio_io.py</code></td><td>Simultaneous playback and recording on two devices</td></tr>
   <tr><td><code>speakercal\graph_bar.py</code></td><td>The controls under every graph: cursors, zoom, limits, pictures</td></tr>
   <tr><td><code>speakercal\signals.py</code></td><td>Marker chirp and schedule construction</td></tr>
@@ -832,7 +868,7 @@
 <h2 id="trouble">14. Troubleshooting</h2>
 <div class="scroll"><table>
   <tr><th>Symptom</th><th>Likely cause</th><th>What to do</th></tr>
-  <tr><td>A device is missing from the lists</td><td>It was connected after the program started</td><td>Restart the program.</td></tr>
+  <tr><td>A device is missing from the lists</td><td>It was connected after the program started</td><td>Press <b>Look again</b> on the Set up page.</td></tr>
   <tr><td>Status shows "could not open ..."</td><td>Another program holds the device, or it does not support the chosen sample rate</td><td>Close other audio programs, or change the sample rate.</td></tr>
   <tr><td>Status shows "... could not be opened in exclusive mode ..., so nothing was played"</td><td>Another program has the device open, for example a media player, even when paused</td><td>Close that program and press SINGLE again. In Windows sound settings, allow applications to take exclusive control. As a last resort untick WASAPI exclusive.</td></tr>
   <tr><td>Mode shows shared in amber</td><td>WASAPI exclusive is unticked</td><td>Tick it for measurements. Shared mode showed slow timing wander of up to &plusmn;20 &micro;s on the receiver, and it resamples when the Windows format differs from 48 kHz.</td></tr>
@@ -1102,7 +1138,7 @@
   <li><b>The originals are never changed.</b> A song is refused if its copy would have the original's own path.</li>
   <li><b>Corrected copies are not corrected again.</b> A file with "(corrected" in its name is left out when you add it or its folder, so a folder that already holds copies can be added whole.</li>
   <li><b>The same correction on both sides</b> brings an amber note. That is right only when one measurement stands for both speakers.</li>
-  <li><b>The setup is remembered.</b> The pair, the folder, the name ending and the folder you last added songs from come back the next time the window opens. They are kept in <code>correct_songs_settings.json</code> in the project folder.</li>
+  <li><b>The setup is remembered.</b> The pair, the folder, the name ending and the folder you last added songs from come back the next time the window opens. They are kept in <code>correct_songs_settings.json</code> in the project folder, with the devices and the volume from Set up.</li>
   <li><b>WAV files only.</b> Convert FLAC or MP3 to WAV first.</li>
   <li><b>The files are the same as the command's.</b> The window and the <code>export</code> command in section 11 run the same code; with the same pair they write identical files.</li>
 </ul>
@@ -1560,7 +1596,7 @@
 </ul>
 
 <h2 id="guided">18. Guided session</h2>
-<p>The whole measurement of a pair of speakers, one step at a time: what to do now, what will be heard, and whether the step worked before going on to the next. At the end it writes a report with measured figures from before and after. Open it with <b>Guided session...</b> in the Devices group or under Tools (Ctrl+G).</p>
+<p>The whole measurement of a pair of speakers, one step at a time: what to do now, what will be heard, and whether the step worked before going on to the next. At the end it writes a report with measured figures from before and after. The <a href="#measure-page">Measure and Correct</a> pages do these steps; this window, under Tools (Ctrl+G), shows all of them in one list and is where the walls are measured for the reflections.</p>
 <figure><img src="images/guided.png" alt="The Guided session window at the third place at the seat"><figcaption>The Guided session window, here with simulated speakers. Left: the steps and how each came out. Top right: the seat from above, with the places already measured in green and the present one in yellow. Below: what was found, and the step's curves.</figcaption></figure>
 <div class="scroll"><table>
   <tr><th>Step</th><th>What happens</th><th>What is checked</th></tr>

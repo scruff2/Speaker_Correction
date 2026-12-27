@@ -33,6 +33,8 @@ TIPS = ("Untick to hide its curve. Double-click to rename it.",
 
 
 class LiveResponseWindow(QtWidgets.QDialog):
+    running = QtCore.Signal(bool)
+
     def __init__(self, win):
         super().__init__(win)
         self.win = win
@@ -186,6 +188,8 @@ class LiveResponseWindow(QtWidgets.QDialog):
             else:
                 if (w.worker is not None and w.worker.isRunning()) or w.study_running():
                     raise RuntimeError("A measurement is running: wait for it to finish.")
+                if w.level_window is not None and w.level_window.loop is not None:
+                    raise RuntimeError("Level check is still playing: press STOP there first.")
                 out_dev, in_dev = w.cb_out.currentData(), w.cb_in.currentData()
                 if out_dev is None or in_dev is None:
                     raise RuntimeError("Select an output and an input device on the front panel first.")
@@ -223,6 +227,7 @@ class LiveResponseWindow(QtWidgets.QDialog):
         for w in (self.lbl_back, self.sl_back):
             w.setVisible(on and self.simulated)
         self.btn_keep.setEnabled(on and self.now is not None and self.keep_at is None)
+        self.running.emit(on)
 
     def _speaker_changed(self, k: int):
         """What is on screen is of the other speaker: take it away, and wait for a whole new period."""
@@ -315,6 +320,7 @@ class LiveResponseWindow(QtWidgets.QDialog):
         name = f"Position {self.made}" + (f", {self.sl_back.value()} cm back" if self.simulated else "")
         self.positions.append(Position(name, self.cb_speaker.currentText(), response, self.simulated))
         self.say(f"Kept as {name}.", GOOD)
+        self.win.position_kept(self.positions)
         self._fill_table()
         self.draw()
 
@@ -401,6 +407,12 @@ class LiveResponseWindow(QtWidgets.QDialog):
             + (f"<div style='color:{GRID_FG}'>best kept: {best[0]:.1f} dB</div>" if best else f"<div style='color:{DIM}'>none kept yet</div>"))
 
     # ---- the end
+    def keyPressEvent(self, event):
+        if event.key() == QtCore.Qt.Key_Escape and not self.isWindow():
+            self.stop()  # as a part of the Place page there is no window to close, but quiet is what is wanted
+        else:
+            super().keyPressEvent(event)
+
     def hideEvent(self, event):
         if not event.spontaneous():  # closed, also with the front panel; minimised is spontaneous
             self.stop()

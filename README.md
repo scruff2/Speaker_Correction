@@ -10,6 +10,10 @@ the recording with what was played.
 
 ## What it does
 
+- **Home.** One window with a page for each job, in order: set up, place the speakers,
+  measure, correct, listen. It shows what is done and what comes next, remembers the
+  devices, and refuses to measure with the wrong ones. The full front panel is under
+  Instruments.
 - **Clock check.** Plays marker chirps and tones, fits the two clocks to well under
   a microsecond, and gives a pass or fail verdict on whether the audio arrived intact.
 - **Music run.** Plays an excerpt of a song, removes clock drift, dropped samples and
@@ -54,7 +58,7 @@ py -3.12 -m venv .venv
 ## Running
 
 ```powershell
-# the front panel
+# the program
 & ".\.venv\Scripts\python.exe" -m speakercal.scope_ui
 
 # list audio devices

@@ -1,15 +1,16 @@
 """Render the screenshots used by the user manual into docs/images.
 
-    python tools/make_manual_images.py [--front | --sweep | --guided] [fifine_capture.npz] [builtin_capture.npz]
+    python tools/make_manual_images.py [--front | --sweep | --guided | --pages] [fifine_capture.npz] [builtin_capture.npz]
 
 With --front, only the pictures of the other two modes are drawn; with --sweep, only those of Sweep mode and the windows
-opened from it; with --guided, only those of the guided session. The three can run at the same time.
+opened from it; with --guided, only those of the guided session; with --pages, only Home, Set up and Measure. The four can run at the same time.
 
 Run it again whenever the front panel changes, then run build_manual.py.
 """
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
@@ -17,7 +18,7 @@ from PySide6 import QtCore, QtWidgets
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from speakercal import scope_ui  # noqa: E402
+from speakercal import scope_ui, ui_common  # noqa: E402
 from speakercal.session import analyze, load_capture  # noqa: E402
 from speakercal.signals import build_sync_schedule  # noqa: E402
 from speakercal.sim import simulate_chain  # noqa: E402
@@ -31,11 +32,14 @@ def main() -> int:
     builtin = Path(given[1]) if len(given) > 1 else ROOT / "captures" / "sync_20261219_104158.npz"
     OUT.mkdir(parents=True, exist_ok=True)
 
+    folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+    ui_common.SETTINGS = Path(folder.name) / "settings.json"  # the user's own are neither shown nor changed
     app = QtWidgets.QApplication(sys.argv[:1])
     app.setStyleSheet(scope_ui.STYLE)
     win = scope_ui.ScopeWindow()
     win.show()
-    split = win.centralWidget()
+    win.show_page("instruments")
+    split = win.split
     glw = win.sync_plots
 
     def settle():
@@ -72,11 +76,20 @@ def main() -> int:
         win._on_report(rep)
         win.p_wave.enableAutoRange()
 
+    if "--pages" in sys.argv:
+        pages(win, settle)
+        win.close()
+        return 0
     if "--guided" in sys.argv:
         guided_session(win, settle)
         win.close()
         return 0
     if "--sweep" not in sys.argv:
+        if "--front" not in sys.argv:
+            pages(win, settle)
+            guided_session(win, settle)
+            win.guided.begin()
+            win.show_page("instruments")
         clock_and_music(win, fifine, builtin, settle, show, full, widget, panel, plot)
     if "--front" not in sys.argv:
         sweep_mode(win, settle, full, panel)
@@ -381,10 +394,46 @@ def level_check(win, settle):
     audio_io.LiveLoop, win.spl_scale, win.mic_cal = was, scale, sens
 
 
+def pages(win, settle):
+    """Set up with the receiver and the UMIK-1, then Home and Measure part of the way through a simulated session."""
+    from datetime import datetime
+
+    from speakercal import guided, guided_ui
+
+    was = win.size()
+    win.resize(1474, 752)
+    for cb, name in ((win.cb_out, "Speakers (Outlaw RR2160 USB)"), (win.cb_in, "Microphone (UMIK-1)")):
+        cb.addItem(name)
+        cb.setCurrentText(name)
+    win.chosen_by_hand()
+    win.remember("volume", {"when": datetime.now().strftime("%Y-%m-%d %H:%M"), "out": win.cb_out.currentText(), "kind": "good", "loud": "74 dB(A)", "text": ""})
+    win.show_page("setup")
+    settle()
+    win.grab().save(str(OUT / "setup.png"))
+    real = guided_ui.ROOT
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        guided_ui.ROOT = Path(tmp)
+        win.toggle_simulation()
+        s = win.guided.session
+        win.placed_simulated = {"speakers": {"Left": {"first": 7.4, "best": 5.1}, "Right": {"first": 6.8, "best": 5.6}}}
+        s.record("setup", guided.check_setup({"simulated": True}))
+        for key in ("clock", "spot_1", "spot_2"):
+            s.record(key, guided.run_step(s, win.guided._rig(), key))
+        s.skip("close_left")
+        s.skip("close_right")
+        win.show_page("home")
+        settle()
+        win.grab().save(str(OUT / "home.png"))
+        win.pages["measure"].session = None  # these steps were not done on the page
+        win.show_page("measure")
+        settle()
+        win.grab().save(str(OUT / "measure.png"))
+    guided_ui.ROOT = real
+    win.resize(was)
+
+
 def guided_session(win, settle):
     """The guided session's window, part of the way through a simulated session."""
-    import tempfile
-
     from speakercal import guided, guided_ui
 
     real = guided_ui.ROOT

@@ -1,11 +1,17 @@
-"""Oscilloscope-style front panel for the clock-synchronization test.
+"""The main window: a page for each job, and the oscilloscope-style front panel under Instruments.
 
     python -m speakercal.scope_ui
+    python -m speakercal.scope_ui --mode sweep                          (start in Instruments)
     python -m speakercal.scope_ui --load captures/sync_....npz
     python -m speakercal.scope_ui --load <file> --screenshot out.png   (render and exit)
 
-Traces
-------
+Pages
+-----
+Home, Set up, Place, Measure, Correct, Listen   `home_ui.py` and `measure_ui.py`, on one guided session
+Instruments                                     the three modes, built here, in `music_ui.py` and in `sweep_ui.py`
+
+Traces of the clock-synchronization test
+----------------------------------------
 CH1 (yellow)  signal sent to the output device, playback timebase
 CH2 (cyan)    microphone recording, re-timed onto the playback timebase
 """
@@ -13,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +27,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 from scipy.signal import resample
 
+from . import journey, setup_state, ui_common
 from .graph_bar import GraphBar, page
 from .session import SyncReport, analyze, load_capture, save_capture, schedule_params
 from .signals import MarkerSpec, build_sync_schedule, lin_to_db
@@ -30,6 +38,14 @@ from .ui_common import (  # noqa: F401  (STYLE and friends are re-exported for t
 )
 
 MODES = ("Clock synchronization", "Music run", "Sweep")
+PAGES = (("home", "Home"), ("setup", "Set up"), ("place", "Place"), ("measure", "Measure"), ("correct", "Correct"), ("listen", "Listen"),
+         ("instruments", "Instruments"))
+NAV_STYLE = """
+#nav { background: #0b0e11; border-right: 1px solid #2a323b; }
+#nav QPushButton { background: transparent; border: none; border-radius: 4px; text-align: left; padding: 8px 10px; font-size: 13px; color: #9aa4ae; }
+#nav QPushButton:hover { background: #1b2229; }
+#nav QPushButton:checked { background: #22303c; color: #ffffff; font-weight: 600; }
+"""
 
 
 class ScopeWindow(QtWidgets.QMainWindow):
@@ -39,6 +55,9 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.resize(1500, 900)
         self.report: SyncReport | None = None
         self.worker: Worker | None = None
+        self.pages: dict[str, QtWidgets.QWidget] = {}
+        self.setup_items: list = []
+        self.placed_simulated: dict = {}
         self.busy_widgets: list[QtWidgets.QWidget] = []
 
         left = self._build_controls()
@@ -80,7 +99,7 @@ class ScopeWindow(QtWidgets.QMainWindow):
         split.setStretchFactor(2, 0)
         split.setCollapsible(1, False)
         split.setSizes([300, 880, 320])
-        self.setCentralWidget(split)
+        self.split = split
         # The two windows that are not tied to a measurement, reachable from every mode.
         tools = self.menuBar().addMenu("&Tools")
         self.act_batch = tools.addAction("&Correct songs...")
@@ -104,12 +123,10 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.act_response.setShortcut("Ctrl+R")
         self.act_response.setStatusTip("The frequency response redrawn while a speaker is moved, to find where it stands best")
         self.act_response.triggered.connect(lambda: self.open_study("response"))
-        self.btn_response.clicked.connect(lambda: self.open_study("response"))
         self.act_guided = tools.addAction("&Guided session...")
         self.act_guided.setShortcut("Ctrl+G")
         self.act_guided.setStatusTip("The whole measurement of both speakers, step by step, with a before-and-after report")
         self.act_guided.triggered.connect(lambda: self.open_study("guided"))
-        self.btn_guided.clicked.connect(lambda: self.open_study("guided"))
         tools.addSeparator()
         self.act_live = tools.addAction("&Live correction...")
         self.act_live.setShortcut("Ctrl+L")
@@ -118,11 +135,234 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.live_window = None
         self.busy_widgets += [self.btn_run, self.btn_sim, self.btn_load, self.cb_mode]
         self._refresh_devices()
+        self._build_pages()
+
+    # ----------------------------------------------------------------- pages
+    def _build_pages(self):
+        from .home_ui import HomePage, ListenPage, PlacePage, SetupPage, Strip
+        from .measure_ui import StepsPage
+
+        self.guided = self._study("guided")  # holds the session; its own window stays closed until it is asked for
+        self.strip = Strip(self)
+        self.stack = QtWidgets.QStackedWidget()
+        self.pages = {"home": HomePage(self), "setup": SetupPage(self), "place": PlacePage(self), "measure": StepsPage(self, "measure"),
+                      "correct": StepsPage(self, "correct"), "listen": ListenPage(self), "instruments": self.split}
+        nav = QtWidgets.QWidget(objectName="nav")
+        nav.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        nav.setStyleSheet(NAV_STYLE)
+        nav.setFixedWidth(124)
+        nl = QtWidgets.QVBoxLayout(nav)
+        nl.setContentsMargins(6, 10, 6, 10)
+        nl.setSpacing(2)
+        self.nav: dict[str, QtWidgets.QPushButton] = {}
+        for k, (key, title) in enumerate(PAGES):
+            if key == "instruments":
+                nl.addStretch(1)
+            b = QtWidgets.QPushButton(title)
+            b.setCheckable(True)
+            b.setAutoExclusive(True)
+            b.setShortcut(f"Ctrl+{k + 1}")
+            b.setToolTip(f"Ctrl+{k + 1}")
+            b.clicked.connect(lambda _=False, key=key: self.show_page(key))
+            self.nav[key] = b
+            nl.addWidget(b)
+            self.stack.addWidget(self.pages[key])
+        self.nav["home"].setChecked(True)
+        whole = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(whole)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(self.strip)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(0)
+        row.addWidget(nav)
+        row.addWidget(self.stack, 1)
+        lay.addLayout(row, 1)
+        self.setCentralWidget(whole)
+        for cb in (self.cb_out, self.cb_in):
+            cb.activated.connect(lambda _: self.chosen_by_hand())
+        self.chk_excl.clicked.connect(lambda _: self.chosen_by_hand())
+        for cb in (self.cb_out, self.cb_in, self.cb_cal):
+            cb.currentIndexChanged.connect(lambda _: self.refresh_setup())
+        self.guided.changed.connect(self.refresh_page)
+        self.refresh_setup()
+
+    def page_name(self) -> str:
+        return next(key for key, w in self.pages.items() if w is self.stack.currentWidget())
+
+    def show_page(self, key: str):
+        if key == "place" and self.pages["place"].live is None:
+            self.pages["place"].hold(self._study("response"))
+        self.nav[key].setChecked(True)
+        self.stack.setCurrentWidget(self.pages[key])
+        if key == "place":
+            self.pages["place"].live.show()
+        self.refresh_setup()
+
+    def refresh_page(self):
+        """The strip, and the page that is open."""
+        self.strip.show_items(self.setup_items, self.guided.session, self.page_name() in ("setup", "listen", "instruments"))
+        w = self.stack.currentWidget()
+        if w is not self.split:
+            w.refresh()
+
+    # ----------------------------------------------------------------- setup
+    def remember(self, key: str, value) -> None:
+        """Other windows keep their own entries in the same file: those are left as they are."""
+        from .batch import load_settings, save_settings
+
+        save_settings(self.cal_settings, {**load_settings(self.cal_settings), key: value})
+
+    def remembered(self, key: str) -> dict:
+        from .batch import load_settings
+
+        v = load_settings(self.cal_settings).get(key)
+        return v if isinstance(v, dict) else {}
+
+    def refresh_setup(self):
+        """Looks at what is connected and chosen, and shows it."""
+        if not self.pages:
+            return
+        from . import mic_volume
+
+        mic, cal = self.cb_in.currentText(), self.mic_cal()
+        volume = mic_volume.read_or_none(mic) if mic else None
+        self.setup_items = setup_state.judge(self.cb_out.currentText(), mic, cal.title if cal else "", self.chk_excl.isChecked(), self.remembered("setup"),
+                                             bool(volume and volume.muted), self.remembered("volume"))
+        self.refresh_page()
+
+    def chosen_by_hand(self):
+        """The devices now chosen are the ones to start with next time. A missing one is not forgotten."""
+        was = self.remembered("setup")
+        self.remember("setup", {"out": self.cb_out.currentText() or was.get("out", ""), "in": self.cb_in.currentText() or was.get("in", ""),
+                                "exclusive": self.chk_excl.isChecked()})
+        self.refresh_setup()
+
+    def look_again(self):
+        """For a device switched on or plugged in after the program was started."""
+        from .audio_io import rescan
+
+        level = self.level_window
+        live = self.study.get("response")
+        if self.measuring() or (level is not None and level.loop is not None) or (live is not None and live.loop is not None):
+            self.guided.say("Something is playing: wait for it to finish, or stop it, and look again.", WARN)
+            return
+        try:
+            rescan()
+        except Exception as err:
+            self.guided.say(f"Windows' audio devices could not be read: {err}", BAD)
+            return
+        self._refresh_devices()
+        self.refresh_setup()
+
+    def volume_set(self, kind: str, text: str, loud: str):
+        """What the Level check found when it was stopped."""
+        self.remember("volume", {"when": datetime.now().strftime("%Y-%m-%d %H:%M"), "out": self.cb_out.currentText(), "kind": kind, "text": text, "loud": loud})
+        self.refresh_setup()
+
+    def measuring(self) -> bool:
+        return (self.worker is not None and self.worker.isRunning()) or self.study_running()
+
+    # ------------------------------------------------------------ the journey
+    @property
+    def placed(self) -> dict:
+        """What came of placing the speakers: {} if it was not done, else "skipped" or the best and the first bass unevenness."""
+        return self.placed_simulated if self.guided.session.simulated else self.remembered("placed")
+
+    def _set_placed(self, value: dict):
+        if self.guided.session.simulated:
+            self.placed_simulated = value
+        else:
+            self.remember("placed", value)
+
+    def position_kept(self, positions):
+        """The live response has one more position. The simulated ones count in a simulated session only."""
+        found: dict = {}
+        for p in positions:
+            if p.simulated == self.guided.session.simulated:
+                found.setdefault(p.speaker, []).append(p.response.score())
+        speakers = {side: {"first": round(v[0].uneven_db, 2), "best": round(min(s.uneven_db for s in v), 2)} for side, v in
+                    ((side, [s for s in scores if s is not None]) for side, scores in found.items()) if v}
+        if speakers:
+            self._set_placed({"when": datetime.now().strftime("%Y-%m-%d %H:%M"), "speakers": speakers})
+            self.refresh_page()
+
+    def place_done(self):
+        if not self.placed:
+            self._set_placed({"when": datetime.now().strftime("%Y-%m-%d %H:%M"), "skipped": True})
+        self.show_page("measure")
+
+    def next_job(self) -> str:
+        return journey.next_job(self.guided.session, self.setup_items, self.placed)
+
+    def next_text(self) -> str:
+        s, job = self.guided.session, self.next_job()
+        if job == "measure" and (key := journey.next_of(s, journey.MEASURE)):
+            step = s.step(key)
+            t = step.seconds
+            return f"{step.title[0].lower()}{step.title[1:]}, about {f'{t:.0f} s' if t < 90 else f'{t / 60:.0f} minutes'} of sound"
+        return {"setup": "set up what you measure with", "place": "find where the speakers stand best",
+                "correct": "check the corrections, before and after" if s.usable("correct") else "make the corrections",
+                "listen": "that was all of it; leave the simulation for the real thing" if s.simulated else "listen"}.get(job, "")
+
+    def go_on(self):
+        self.show_page(self.next_job())
+
+    def new_session(self):
+        self.guided.begin(simulated=self.guided.session.simulated)
+        self.refresh_page()
+
+    def toggle_simulation(self):
+        """Into a simulated session, or back to the real one that was open before."""
+        g = self.guided
+        if g.busy():
+            return
+        if g.session.simulated:
+            g.open_latest()
+        else:
+            self.placed_simulated = {}
+            g.begin(simulated=True)
+        live = self.study.get("response")
+        if live is not None:
+            live.stop()
+        self.refresh_setup()
+
+    def make_corrections(self):
+        self.show_page("correct")
+        self.pages["correct"].run("correct")
+
+    def open_reflections(self):
+        g = self.guided
+        g.key = "walls"
+        g.refresh()
+        self.open_study("guided")
+
+    def listening(self) -> str:
+        """What stands between Windows and the speakers just now."""
+        from .apo_live import BYPASS, ON, find_config_dir, for_device, read_all
+        from .apo_live_ui import default_output_name
+
+        if self.guided.session.simulated:
+            return "not a part of a simulated session"
+        try:
+            folder = find_config_dir()
+            if folder is None:
+                return "Equalizer APO is not installed, so everything plays uncorrected"
+            st = for_device(read_all(folder), default_output_name())
+        except OSError:
+            return "Equalizer APO's settings could not be read"
+        if st is not None and st.state == ON:
+            return f"correction {st.stem} is on"
+        if st is not None and st.state == BYPASS:
+            return f"correction {st.stem} is switched to uncorrected"
+        return "everything plays uncorrected"
 
     def open_level(self):
         """The level check: a steady noise and a live meter, on the devices chosen here."""
         if (self.worker is not None and self.worker.isRunning()) or self.study_running():
             self._status("A measurement is running: wait for it to finish", WARN)
+            if not self.guided.busy():  # its own messages tell how far it is
+                self.guided.say("Something is playing: stop it, or wait for it to finish, before the level check.", WARN)
             return
         from .level_ui import LevelCheckWindow
 
@@ -132,8 +372,8 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.level_window.raise_()
         self.level_window.activateWindow()
 
-    def open_study(self, which: str):
-        """The windows that look further into sweeps: compare, decay, distortion. Each is kept once it has been opened."""
+    def _study(self, which: str):
+        """The windows that look further into sweeps: compare, decay, distortion. Each is kept once it has been made."""
         if which not in self.study:
             if which == "compare":
                 from .compare_ui import CompareWindow as Window
@@ -146,7 +386,14 @@ class ScopeWindow(QtWidgets.QMainWindow):
             else:
                 from .distortion_ui import DistortionWindow as Window
             self.study[which] = Window(self)
-        w = self.study[which]
+        return self.study[which]
+
+    def open_study(self, which: str):
+        """Shows one of them. The live response is a part of the Place page."""
+        if which == "response":
+            self.show_page("place")
+            return self.study["response"]
+        w = self._study(which)
         if which in ("compare", "decay") and self.sweep.report is not None and not w.traces:
             w.add_from_screen()
         w.show()
@@ -159,6 +406,15 @@ class ScopeWindow(QtWidgets.QMainWindow):
         return any(which in self.study and self.study[which].busy() for which in ("distortion", "guided", "response"))
 
     def closeEvent(self, event):
+        if self.guided.busy():  # not in the middle of a sound: it closes by itself after this one
+            self.guided.stop = True
+            self.guided.say("Closing after this sound ...", WARN)
+            self.guided.worker.finished.connect(self.close)
+            event.ignore()
+            return
+        for key in ("measure", "correct"):
+            if self.pages[key].loader is not None:
+                self.pages[key].loader.wait()
         if "response" in self.study:
             self.study["response"].close()  # it may be playing its noise
         super().closeEvent(event)
@@ -169,7 +425,7 @@ class ScopeWindow(QtWidgets.QMainWindow):
         from .apo_live_ui import LiveCorrectionWindow
 
         if self.live_window is None:
-            self.live_window = LiveCorrectionWindow(CAPTURE_DIR.parent / "correct_songs_settings.json")
+            self.live_window = LiveCorrectionWindow(ui_common.SETTINGS)
         self.live_window.show()
         self.live_window.raise_()
         self.live_window.activateWindow()
@@ -194,6 +450,8 @@ class ScopeWindow(QtWidgets.QMainWindow):
             self.cb_mode.setCurrentIndex(index)
         for stack in (self.ctrl_stack, self.plot_stack, self.meas_stack):
             stack.setCurrentIndex(index)
+        if self.pages:
+            self.show_page("instruments")
 
     # ---------------------------------------------------------------- panels
     def _build_controls(self) -> QtWidgets.QWidget:
@@ -235,17 +493,9 @@ class ScopeWindow(QtWidgets.QMainWindow):
             "level would achieve.")
         self.btn_level.clicked.connect(self.open_level)
         f.addRow("", self.btn_level)
-        self.btn_response = QtWidgets.QPushButton("Live response...")
-        self.btn_response.setToolTip("The frequency response redrawn several times a second while a speaker is moved,\n"
-                                     "to find where the bass is most even before measuring.")
-        f.addRow("", self.btn_response)
-        self.btn_guided = QtWidgets.QPushButton("Guided session...")
-        self.btn_guided.setToolTip("The whole measurement of both speakers, one step at a time: clock check, distortion close to\n"
-                                   "each speaker, five places at the seat, corrections, and a before-and-after report.")
-        f.addRow("", self.btn_guided)
         self.level_window = None
         lay.addWidget(dev)
-        self.cal_settings = CAPTURE_DIR.parent / "correct_songs_settings.json"
+        self.cal_settings = ui_common.SETTINGS
         self._cal_busy = False
         self.cb_in.currentIndexChanged.connect(lambda _: self._pick_cal_for_input())
         self.cb_cal.activated.connect(self._cal_chosen)
@@ -478,11 +728,17 @@ class ScopeWindow(QtWidgets.QMainWindow):
                 self.cb_out.addItem(d.name, d)
             if d.max_in > 0:
                 self.cb_in.addItem(d.name, d)
-        # The measurement microphone if it is there, else the stand-in used before it arrived.
-        for cb, wants in ((self.cb_out, ("realtek",)), (self.cb_in, ("umik", "fifine"))):
-            found = next((i for want in wants for i in range(cb.count()) if want in cb.itemText(i).lower()), None)
-            if found is not None:
-                cb.setCurrentIndex(found)
+        # What was chosen by hand last time. One of these that is missing leaves its box empty: another in its place would go unnoticed.
+        # The first time: Windows' own playback device, and the measurement microphone, else the stand-in used before it arrived.
+        from .apo_live_ui import default_output_name
+
+        was = self.remembered("setup")
+        names = [[cb.itemText(i) for i in range(cb.count())] for cb in (self.cb_out, self.cb_in)]
+        self.cb_out.setCurrentIndex(setup_state.choose(names[0], was.get("out", ""), default=default_output_name()))
+        umik = next((v for v in names[1] if "umik" in v.lower()), "")
+        self.cb_in.setCurrentIndex(setup_state.choose(names[1], umik or was.get("in", ""), ("umik", "fifine")))
+        if "exclusive" in was:
+            self.chk_excl.setChecked(bool(was["exclusive"]))
         self._fill_calibrations()
 
     # ------------------------------------------------------------------ microphone calibration
@@ -512,7 +768,9 @@ class ScopeWindow(QtWidgets.QMainWindow):
 
         name = self.cb_in.currentText()
         cals = [self.cb_cal.itemData(i) for i in range(self.cb_cal.count())]
-        remembered = load_settings(self.cal_settings).get("mic_cal", {}).get(name)
+        by_name = load_settings(self.cal_settings).get("mic_cal", {})
+        known = setup_state.find(name, list(by_name)) if name else None  # also from another USB port
+        remembered = None if known is None else list(by_name.values())[known]
         index = 0
         if remembered is not None:
             index = next((i for i, c in enumerate(cals) if hasattr(c, "path") and Path(c.path) == Path(remembered)), 0)
@@ -855,7 +1113,8 @@ class ScopeWindow(QtWidgets.QMainWindow):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="speakercal.scope_ui")
     ap.add_argument("--load", type=Path, help="capture file to open (clock or music; the mode follows the file)")
-    ap.add_argument("--mode", choices=("clock", "music", "sweep"), help="mode to start in")
+    ap.add_argument("--mode", choices=("clock", "music", "sweep"), help="start in Instruments, in this mode")
+    ap.add_argument("--page", choices=[key for key, _ in PAGES], help="page to start on")
     ap.add_argument("--size", type=int, nargs=2, metavar=("W", "H"), help="window size in logical pixels")
     ap.add_argument("--screenshot", type=Path, help="render the window to this PNG and exit")
     ap.add_argument("--zoom", type=float, nargs=2, metavar=("T0", "T1"), help="waveform time range for the screenshot")
@@ -891,6 +1150,8 @@ def main(argv=None) -> int:
             win.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
     if args.mode:
         win.set_mode({"clock": 0, "music": 1, "sweep": 2}[args.mode])
+    if args.page:
+        win.show_page(args.page)
     if args.lower:
         win.music.cb_lower.setCurrentIndex(1 if args.lower == "sweep" else 0)
     if args.load:

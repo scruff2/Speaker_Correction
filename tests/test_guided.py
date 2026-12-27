@@ -186,3 +186,12 @@ def test_the_report(session):
     # With nothing measured it still reads.
     empty = g.Session.new(session.folder.parent.parent, g.Settings(SWEEP), simulated=True)
     assert "has not been done" in report.build(empty)
+
+
+@pytest.mark.parametrize("explained, status", [(98.0, g.PASS), (85.0, g.WARN)])
+def test_a_sweep_that_something_disturbed_is_pointed_out(monkeypatch, explained, status):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(g, "_judge_level", lambda *_: [(g.PASS, "Left: 50 dB over the noise")])
+    lines = g.judge_sweep("Left", SimpleNamespace(explained_pct=explained))
+    assert max(lines, key=lambda v: g.RANK[v[0]])[0] == status

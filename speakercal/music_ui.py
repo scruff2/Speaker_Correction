@@ -16,6 +16,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
+from . import ui_common
 from .graph_bar import GraphBar, page
 from .correct import Correction, design_correction, export_corrected_wav
 from .music import (
@@ -536,7 +537,7 @@ class MusicPanel:
             song = Path(self.ed_file.text().strip()) if self.ed_file.text().strip() else None
             start = song.parent if song is not None and song.parent.is_dir() else None
             self.batch_window = CorrectSongsDialog(self.win, CORRECTION_DIR, CORRECTED_DIR, start,
-                                                   CAPTURE_DIR.parent / "correct_songs_settings.json",
+                                                   ui_common.SETTINGS,
                                                    [self.win.cb_out.itemText(k) for k in range(self.win.cb_out.count())])
         else:
             self.batch_window.reload_corrections()

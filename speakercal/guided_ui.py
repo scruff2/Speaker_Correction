@@ -6,23 +6,20 @@ import tempfile
 from dataclasses import asdict, replace
 from pathlib import Path
 
-import numpy as np
-import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from PySide6.QtSvgWidgets import QSvgWidget
 
-from . import guided, mic_volume, panels, room_map
-from .correct import log_grid
+from . import guided, mic_volume, panels, room_map, step_plot
 from .guided import FAIL, NOTE, PASS, SIDES, SPOTS, VERIFY_AT, WARN as WARNED, Session, Settings
 from .graph_bar import GraphBar
 from .mic_cal import find_calibrations
-from .ui_common import BAD, CAPTURE_DIR, CH1, CH2, DIM, GOOD, GRID_FG, WARN, JobRunner, freq_plot
+from .step_plot import SIDE_COLOUR
+from .ui_common import BAD, CAPTURE_DIR, CH1, DIM, GOOD, GRID_FG, WARN, JobRunner, freq_plot
 
 ROOT = CAPTURE_DIR.parent
 SIM_PANELS, SIM_PLACING_CM = 0.4, 1.5  # what simulated panels leave of the reflections; how exactly a simulated microphone is placed
 LOOK = {PASS: ("✓", GOOD), WARNED: ("!", WARN), FAIL: ("✗", BAD), NOTE: ("·", GRID_FG), "skipped": ("–", DIM), "old": ("↻", WARN), "": ("○", DIM)}
-SIDE_COLOUR = {"Left": CH1, "Right": CH2}
 
 
 class SeatMap(QtWidgets.QWidget):
@@ -73,6 +70,11 @@ class SeatMap(QtWidgets.QWidget):
 
 
 class GuidedWindow(QtWidgets.QDialog, JobRunner):
+    """Holds the session and does its steps. The Home, Measure and Correct pages show the same session and have it do them."""
+
+    changed = QtCore.Signal()  # the session, a result, the message or whether a step is running
+    finished_step = QtCore.Signal(str)
+
     def __init__(self, win):
         super().__init__(win)
         self.win = win
@@ -80,6 +82,7 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
         self.key = "setup"
         self.stop = False
         self._temp = None
+        self.said = ("", DIM)  # the last message and its colour
         self.setWindowTitle("Guided session")
         self.setWindowFlag(QtCore.Qt.WindowMaximizeButtonHint, True)
         lay = QtWidgets.QHBoxLayout(self)
@@ -223,6 +226,10 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
         self.setMinimumSize(900, 640)
         self.resize(1100, 780)
 
+        self.open_latest()
+
+    def open_latest(self):
+        """The last real session, or a new one if there is none."""
         earlier = guided.list_sessions(ROOT)
         if earlier:
             try:
@@ -231,6 +238,11 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
                 earlier = []
         if not earlier:
             self.begin()
+
+    def say(self, text: str, colour: str = DIM):
+        super().say(text, colour)
+        self.said = (text, colour)
+        self.changed.emit()
 
     # ------------------------------------------------------------- sessions
     def settings(self) -> Settings:
@@ -403,41 +415,13 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
             lines.insert(0, f"<span style='color:{WARN}'>{why}</span>")
         self.lbl_found.setText("<br>".join(lines))
         self._draw(result.get("data", {}))
+        self.changed.emit()
 
     def _draw(self, d: dict):
         """The step's curves, if it has any."""
-        p = self.plot.getPlotItem()
-        for c in self.curves:
-            p.removeItem(c)
-        self.curves = []
-        key, curves, what, y, x = [], [], "level (dB)", (-20, 15), (30.0, 18000.0)
-
-        def add(f, values, colour, name="", width=2, dash=False):
-            curves.append(1)
-            style = QtCore.Qt.DashLine if dash else QtCore.Qt.SolidLine
-            self.curves.append(p.plot(np.asarray(f, dtype=np.float64), guided._floats(values), pen=pg.mkPen(colour, width=width, style=style),
-                                      connect="finite", name=name.replace(" (dashed)", "") or None))
-            if name:
-                key.append(f"<span style='color:{colour}'>{name}</span>")
-
-        if self.key.startswith("close_") and d.get("hd"):
-            what, y, x = "relative to the tone (dB)", (-80, 0), (33.0, 1100.0)
-            for n, colour, name in (("2", CH2, "2nd harmonic"), ("3", CH1, "3rd harmonic")):
-                add(d["f"], d["hd"][n][-1], colour, name)
-                if d["after"]:
-                    add(d["f"], d["after"][n], colour, f"{name}, corrected (dashed)", dash=True)
-            add(d["f"], d["noise"], DIM, "noise", 1)
-        elif self.key.startswith("spot_"):
-            for side in SIDES:
-                if side in d:
-                    add(log_grid(), d[side]["curve"], SIDE_COLOUR[side], side)
-        elif self.key in ("correct", "verify"):
-            first, second, names = ("average", "gain", ("average of the places", "correction gain")) if self.key == "correct" else (
-                "corrected", "plain", ("corrected", "before"))
-            for side in SIDES:
-                if side in d:
-                    add(log_grid(), d[side][first], SIDE_COLOUR[side], f"{side}, {names[0]}")
-                    add(log_grid(), d[side][second], SIDE_COLOUR[side], f"{side}, {names[1]} (dashed)", 1, True)
+        drawn = step_plot.curves_of(self.key, d)
+        self.curves = curves = step_plot.draw(self.plot, self.curves, drawn)
+        key = drawn.key()
         self.plot.setVisible(bool(curves))
         self.graphs.setVisible(bool(curves))
         self.lbl_key.setVisible(bool(curves))
@@ -452,10 +436,7 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
             self.lbl_key.setVisible(True)
         self.filler.setVisible(not curves and not surfaces)
         if curves:
-            p.setLabel("left", what)
-            p.setYRange(*y, padding=0)
-            p.setXRange(np.log10(x[0]), np.log10(x[1]), padding=0)
-            self.lbl_key.setText(" &nbsp; ".join(key))
+            self.lbl_key.setText(key)
             self.graphs.fresh()
 
     # ------------------------------------------------------------------- work
@@ -539,6 +520,7 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
             text = "All done. Press Report for the before-and-after report."
         self.say(text, LOOK[out.status][1])
         self.refresh()
+        self.finished_step.emit(key)
 
     def _stop(self):
         self.stop = True

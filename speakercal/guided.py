@@ -43,6 +43,7 @@ LEVEL_STEP_DB = 3.0
 MAX_RAISE_DB = 15.0  # with the test at its limit that is still 5 dB below a song's peaks
 CLOCK_MARKER_DBFS, CLOCK_TONE_DBFS = -20.0, -26.0  # no louder than a sweep may be
 GOOD_SNR_DB, LOW_SNR_DB = 40.0, 25.0  # direct sound over noise, as in Sweep mode
+LOW_EXPLAINED_PCT = 90.0  # as in Sweep mode. Of 24 real sweeps the sound ones had 97 % or more, two spoilt ones 80 and 85 %
 PASS, WARN, FAIL, NOTE = "pass", "warn", "fail", "note"
 RANK = {NOTE: 0, PASS: 0, WARN: 1, FAIL: 2}
 
@@ -83,6 +84,7 @@ class Step:
     do: str  # what the user does first
     sound: str = ""  # what will be heard; empty for a step without sound
     angle: int | None = None  # which of the microphone's calibration files holds, degrees
+    seconds: float = 0.0  # about how long it plays
 
 
 @dataclass
@@ -128,7 +130,7 @@ def steps(s: Settings) -> list[Step]:
              "Connect everything, choose the devices on the front panel, and set the volume with Level check: "
              "the loudest you normally listen at. After this, change it only where a step says so."),
         Step("clock", "Clock check", "Put the microphone at the seat.",
-             f"About 13 s of chirps and a steady tone from the left speaker, at {CLOCK_TONE_DBFS:.0f} dBFS.", 90),
+             f"About 13 s of chirps and a steady tone from the left speaker, at {CLOCK_TONE_DBFS:.0f} dBFS.", 90, 14.0),
     ]
     raised = (f"Turn the volume up by {s.raise_db:.0f} dB from where you listen. ", f"Leave the volume turned up by {s.raise_db:.0f} dB. ") if s.raise_db else ("", "")
     for side, volume in zip(SIDES, raised):
@@ -137,18 +139,18 @@ def steps(s: Settings) -> list[Step]:
                         "pointed straight at it, on a stand or something heavy. Keep it out of anything that shakes.",
                         f"Bass sweeps and pairs of bass tones from the {side.lower()} speaker at "
                         f"{', '.join(f'{v.level_dbfs:.0f}' for v in s.levels())} dBFS, quietest first, then the loudest once more. "
-                        f"About {close_s / 60:.0f} minutes.", 0))
+                        f"About {close_s / 60:.0f} minutes.", 0, close_s))
     for k, (_, where) in enumerate(SPOTS):
         out.append(Step(f"spot_{k + 1}", f"Seat, place {k + 1} of {N_SPOTS}",
                         ("Turn the volume back down to where you listen. " if s.raise_db and k == 0 else "")
                         + f"Put the microphone {where}, pointing at the ceiling. Then move away from it.",
-                        f"One sweep from the left speaker and one from the right, at {level}. About {2 * sweep_s:.0f} s.", 90))
+                        f"One sweep from the left speaker and one from the right, at {level}. About {2 * sweep_s:.0f} s.", 90, 2 * sweep_s))
     out += [
         Step("correct", "Corrections", "Nothing to set up. The sweeps are averaged into one correction for each speaker, "
              f"{s.band[0]:.0f} to {s.band[1]:.0f} Hz, target {s.target.title}."),
         Step("verify", "Before and after", "Put the microphone near the seat at a place you have not used, for example 15 cm to the right "
              "of the first and 15 cm forward, pointing at the ceiling. Then move away from it.",
-             f"Four sweeps at {level}: left plain, left corrected, right plain, right corrected. About {4 * sweep_s:.0f} s.", 90),
+             f"Four sweeps at {level}: left plain, left corrected, right plain, right corrected. About {4 * sweep_s:.0f} s.", 90, 4 * sweep_s),
         Step("walls", "Reflections", "Which walls reflect most, and where on them a panel would act. Nothing is played: this uses the sweeps "
              "from the seat. Measure these with a tape, to 2 or 3 cm:"),
     ]
@@ -565,6 +567,13 @@ def _apart(a, b, band) -> float:
 
 
 def judge_sweep(side: str, rep) -> list:
+    lines = _judge_level(side, rep)
+    if lines[0][0] != FAIL and rep.explained_pct < LOW_EXPLAINED_PCT:
+        lines.append((WARN, f"{side}: only {rep.explained_pct:.0f} % of what was recorded is the sweep. Audio was lost, the speaker was overdriven, or something else made a sound. Repeat it."))
+    return lines
+
+
+def _judge_level(side: str, rep) -> list:
     scale = SplScale.from_info(rep.info)
     loud = f", {scale.text(rep.tone_dbfs())}" if scale else ""
     snr = rep.snr_db

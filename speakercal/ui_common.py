@@ -6,6 +6,7 @@ from pathlib import Path
 from PySide6 import QtCore
 
 CAPTURE_DIR = Path(__file__).resolve().parent.parent / "captures"
+SETTINGS = CAPTURE_DIR.parent / "correct_songs_settings.json"  # what every window remembers
 
 BG = "#0b0e11"
 PANEL = "#14181d"

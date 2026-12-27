@@ -198,6 +198,7 @@ class LevelCheckWindow(QtWidgets.QDialog):
             return
         self.meter_logic = LevelMeter(fs_rec, crest_db(noise))
         self.room_done = False
+        self.last = None  # the last reading: how to take it, what it says, how loud
         self.scale = w.spl_scale()
         self.sp_level.setEnabled(False)
         self._button("STOP", "#4d1d1d", "#a03a3a", "#ffe3e3")
@@ -211,6 +212,8 @@ class LevelCheckWindow(QtWidgets.QDialog):
         if self.loop is not None:
             loop, self.loop = self.loop, None
             loop.stop()
+            if self.last is not None:
+                self.win.volume_set(*self.last)
         self.sp_level.setEnabled(True)
         self._idle(keep=True)
 
@@ -259,6 +262,8 @@ class LevelCheckWindow(QtWidgets.QDialog):
         self.val["loud"].setText(s.text(r.a_dbfs, "dB(A)") if s and final else "--")
         self.val["roomloud"].setText(s.text(self.room_a, "dB(A)") if s and self.room_done else "--")
         self.val["scale"].setText("not known" if s is None else (f"measured {s.created[:10]}" if s.measured else "from Windows' setting"))
+        if final and kind != "dim":
+            self.last = (kind, text, s.text(r.a_dbfs, "dB(A)") if s else "")
         self.meter.show_reading(r, COLOUR[kind] if final else DIM)
         self._say(text, kind)
 

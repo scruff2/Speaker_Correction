@@ -71,6 +71,12 @@ def _hostapi_name(i: int) -> str:
     return sd.query_hostapis(i)["name"]
 
 
+def rescan() -> None:
+    """Have PortAudio look for devices again: it reads them once, when it starts. No stream may be open."""
+    sd._terminate()
+    sd._initialize()
+
+
 def list_devices(hostapi: str | None = "Windows WASAPI") -> list[DeviceInfo]:
     """Devices of one host API (all host APIs if `hostapi` is None or absent)."""
     devs = []
