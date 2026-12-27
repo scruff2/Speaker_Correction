@@ -118,7 +118,9 @@
   <tr><td>Find out how much of the difference is room, noise or possible distortion</td><td>Music run mode, two passes</td><td><a href="#music-split">Splitting the residual</a></td></tr>
   <tr><td>Flatten the frequency response and write a corrected copy of a song</td><td>Music run mode, Correction group</td><td><a href="#music-correct">Applying a correction</a></td></tr>
   <tr><td>See the speaker without the room, find reflections, or measure harmonic distortion</td><td>Sweep mode</td><td><a href="#sweep">Section 16</a></td></tr>
-  <tr><td>Measure a speaker's own distortion and take it out of a song beforehand</td><td>Command line, <code>distortion</code></td><td><a href="#distortion">Section 17</a></td></tr>
+  <tr><td>Lay measurements over each other, or exchange them with REW</td><td>Compare measurements</td><td><a href="#compare">Comparing measurements, and REW</a></td></tr>
+  <tr><td>See which frequencies ring in the room, and whether panels helped</td><td>Decay</td><td><a href="#decay">Decay and reverberation time</a></td></tr>
+  <tr><td>Measure a speaker's own distortion and take it out of a song beforehand</td><td>Distortion test</td><td><a href="#distortion">Section 17</a></td></tr>
 </table></div>
 
 <h2 id="overview">1. Overview</h2>
@@ -580,6 +582,9 @@
   <tr><td><code>--band</code></td><td>200 8000</td><td>Band to correct, Hz</td></tr>
   <tr><td><code>--max-boost</code>, <code>--max-cut</code></td><td>12, 24</td><td>Limits on the correction, dB</td></tr>
   <tr><td><code>--smooth</code></td><td>6</td><td>Smoothing of the measured response, 1/N octave</td></tr>
+  <tr><td><code>--slope</code></td><td>0</td><td>The <a href="#target">target's</a> slope in dB per octave, &minus;3 to 3. 0 is flat.</td></tr>
+  <tr><td><code>--curve</code></td><td>none</td><td>A text file with the target's shape, added to the slope</td></tr>
+  <tr><td><code>--fill-dips</code></td><td>off</td><td>Boost the <a href="#dips">dips that reflections make</a> as well. Without it they are left alone (sweeps only).</td></tr>
 </table></div>
 <p>To play an excerpt through a saved correction and measure the result, add <code>--correction "corrections\correction_....npz"</code> to the <code>music</code> command.</p>
 <h3>Sweep</h3>
@@ -597,7 +602,7 @@
   <tr><td><code>--cal</code></td><td>auto</td><td>Microphone calibration: <code>auto</code> (a UMIK's 0-degree file from the <code>Microphone</code> folder, none for another microphone), <code>none</code>, <code>0</code>, <code>90</code>, or the path of a file. The <code>music</code> command takes the same option. See <a href="#mic-cal">Microphone calibration</a>.</td></tr>
 </table></div>
 <h3>Distortion</h3>
-<p>Measures a speaker's own distortion, fits the model that cancels it, and plays the test again corrected. <a href="#distortion">Section 17</a> explains what it does and how to set the volume. For the left speaker on the receiver:</p>
+<p>Measures a speaker's own distortion at one level, fits the model that cancels it, and plays the test again corrected. The <a href="#distortion">Distortion test window</a> does the same at several levels. <a href="#distortion">Section 17</a> explains what it does and how to set the volume. For the left speaker on the receiver:</p>
 <pre><code>&amp; ".\.venv\Scripts\python.exe" -m speakercal.cli distortion --out RR2160 --channel 0 --level -20</code></pre>
 <div class="scroll"><table>
   <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
@@ -656,10 +661,14 @@
   <tr><td><code>speakercal\separate.py</code></td><td>Splitting the residual: model-length sweep and repeat passes</td></tr>
   <tr><td><code>speakercal\correct.py</code></td><td>Linear correction: design, filter, corrected WAV</td></tr>
   <tr><td><code>speakercal\average.py</code>, <code>average_ui.py</code></td><td>One correction from sweeps at several positions, and its window</td></tr>
-  <tr><td><code>speakercal\distortion.py</code></td><td>Distortion correction: the test, the model, and its use on a signal</td></tr>
+  <tr><td><code>speakercal\target.py</code>, <code>dips.py</code></td><td>What a correction aims for, and the dips it leaves alone</td></tr>
+  <tr><td><code>speakercal\compare.py</code>, <code>compare_ui.py</code></td><td>Measurements laid over each other, and files to and from REW</td></tr>
+  <tr><td><code>speakercal\decay.py</code>, <code>decay_ui.py</code></td><td>How the sound dies away, and its window</td></tr>
+  <tr><td><code>speakercal\distortion.py</code>, <code>distortion_ui.py</code></td><td>Distortion correction: the test, the model, its use on a signal, and the test's window</td></tr>
   <tr><td><code>tests\</code></td><td>Automated tests against the simulator</td></tr>
   <tr><td><code>captures\</code></td><td>Saved runs, named <code>sync_</code>, <code>music_</code>, <code>sweep_</code> or <code>distortion_YYYYMMDD_HHMMSS.npz</code>.</td></tr>
   <tr><td><code>corrections\</code></td><td>Saved corrections, named <code>correction_YYYYMMDD_HHMMSS.npz</code>, and distortion models, named <code>distortion_YYYYMMDD_HHMMSS.npz</code></td></tr>
+  <tr><td><code>rew\</code></td><td>Sweeps exported for REW, if any</td></tr>
   <tr><td><code>corrected\</code></td><td>Corrected copies of songs. The original files are never changed.</td></tr>
   <tr><td><code>docs\</code>, <code>tools\</code></td><td>Source of this manual and the scripts that rebuild it</td></tr>
 </table></div>
@@ -996,11 +1005,12 @@
 </ul>
 <h4 id="correct-songs">Correcting several songs for two speakers</h4>
 <p>Each speaker has the correction that was measured for it, so a stereo song needs two: one for its left channel and one for its right. The <b>Correct songs</b> window applies such a pair to as many songs as you like. Open it with <b>Correct songs...</b> in the Correction group of Music run or Sweep mode, with <b>Tools &gt; Correct songs...</b> in the menu bar from any mode, or with Ctrl+B. No run needs to be on screen and nothing is played.</p>
-<figure><img src="images/correct_songs.png" alt="The Correct songs window with three songs listed"><figcaption>The Correct songs window with the left and right corrections from the listening-position sweeps and three songs listed. The amber results say a corrected copy of each is already in the folder and would be replaced.</figcaption></figure>
+<figure><img src="images/correct_songs.png" alt="The Correct songs window with a song listed"><figcaption>The Correct songs window with the left and right corrections from the listening-position sweeps and one song listed. The amber result says a corrected copy of it is already in the folder and would be replaced.</figcaption></figure>
 <ol>
   <li><b>Choose the pair.</b> Pick a correction under <span style="color:#ffd400">Left speaker</span> and one under <span style="color:#00d8ff">Right speaker</span>. Every saved correction is listed, newest first, by its label and time. The window starts with the pair used last time; the first time, with the newest correction labelled Left and the Right that goes with it. The plot shows both gain curves, and the pointer reads both at a frequency. The lines under the lists give each correction's band, the range of gain it uses and the run it came from.</li>
   <li><b>List the songs.</b> Press <b>Add files...</b> or <b>Add folder...</b>, or drag WAV files and folders in from File Explorer. A folder adds the WAV files at its top level. Each song is listed once with its length and format. Select rows and press <b>Remove selected</b> to take songs out; <b>Clear</b> empties the list.</li>
   <li><b>Say where the copies go.</b> Folder starts as <code>corrected\</code>. Name ending goes in brackets after the song's name, and the line below shows an example of the result. Give a pair of corrections its own ending, such as "corrected, LRS+ listening position", so copies made with different pairs sit side by side.</li>
+  <li><b>Take the distortion out as well, if you have measured it.</b> Under <b>Distortion correction, left and right</b> choose a saved model for each speaker, from the <a href="#distortion">Distortion test</a>. Choose both or neither. <b>Volume against the test</b> is how far from its position in the test the volume control will be when you listen, for example &minus;10 dB if it was 10 dB higher for the test. The lists stay at none until a model has been saved.</li>
   <li><b>Press START.</b> The songs are written in order, each row showing "writing ..." and then its result. START reads STOP while it runs; pressing it finishes the song being written and leaves the rest. <b>Open folder</b> shows the copies in File Explorer.</li>
 </ol>
 <div class="tablewrap"><table>
@@ -1199,10 +1209,13 @@
     <tr><td>Timing pilot</td><td>Ticked: a quiet steady tone, 12 kHz at &minus;40 dBFS, plays along with the markers and the sweep, so that single samples lost by the recording device can be found and undone. It is heard as a faint whistle. See <a href="#pilot">Lost samples and the timing pilot</a>. Ticked by default.</td></tr>
     <tr><td>Lead-in</td><td>Time before the first marker, 0.5 to 30 s. Half a second is enough for a wired device. Set 10 s for a Bluetooth speaker, with the Timing pilot ticked: see <a href="#bluetooth">Bluetooth speakers</a>.</td></tr>
     <tr><td>SINGLE, Simulated chain, Load capture...</td><td>As in the other modes. Captures are saved as <code>captures\sweep_....npz</code>.</td></tr>
-    <tr><td>Average several sweeps...</td><td>Designs one correction from sweeps at several microphone positions: see <a href="#average">Averaging several positions</a>. It uses the Band and Max boost set here.</td></tr>
+    <tr><td>Average several sweeps...</td><td>Designs one correction from sweeps at several microphone positions: see <a href="#average">Averaging several positions</a>. It uses the Band, Max boost, Target and dips setting made here.</td></tr>
     <tr><td>Design from this sweep, Max boost</td><td>Designs a correction from the response with the room and puts it in hand for Music run mode, where it can be verified and applied. Max boost starts at 6 dB here.</td></tr>
+    <tr><td>Target, Curve...</td><td>What the correction aims for: see <a href="#target">The target</a>. 0 dB/oct is flat.</td></tr>
+    <tr><td>Leave reflection dips alone</td><td>Ticked: dips judged to come from reflections are not boosted, and are marked on the Response plot. See <a href="#dips">Dips that are left alone</a>. Ticked by default.</td></tr>
     <tr><td>View corrections...</td><td>Opens the correction viewer.</td></tr>
     <tr><td>Correct songs...</td><td>Opens the <a href="#correct-songs">Correct songs</a> window.</td></tr>
+    <tr><td>Compare measurements..., Decay..., Distortion test...</td><td>Open the windows described under <a href="#compare">Comparing measurements</a>, <a href="#decay">Decay</a> and <a href="#distortion">Distortion correction</a>. Also under Tools in the menu bar.</td></tr>
   </table></div>
 </div>
 
@@ -1211,7 +1224,7 @@
   <tr><th>Plot</th><th>What it shows</th><th>How to read it</th></tr>
   <tr><td>Impulse response envelope</td><td>Level against time after the direct sound, in dB, for the first 100 ms.</td><td>The tall peak at 0 ms is the direct sound. Every later peak is a reflection; its time tells how much longer its path is (3.4 mm per 10 &micro;s, or 34 cm per millisecond).</td></tr>
   <tr><td>Impulse response, first 20 ms</td><td>The same on a linear scale.</td><td>Shows the polarity and shape of the direct sound and of the earliest reflections.</td></tr>
-  <tr><td>Response</td><td>Blue: with the room, using the first 170 ms, the same view a music run has. Yellow: the speaker alone, using only what arrives inside the gate. With a correction in hand, its gain in amber.</td><td>Each curve is drawn relative to its own average in the Band. Where yellow is smooth and blue is ragged, the raggedness is the room. A feature present in both belongs to the speaker.</td></tr>
+  <tr><td>Response</td><td>Blue: with the room, using the first 170 ms, the same view a music run has. Yellow: the speaker alone, using only what arrives inside the gate. With a correction in hand, its gain in amber. The dashed white line is the target, when it is not flat. Pink marks are dips that will be left alone; point at one to read why.</td><td>Each curve is drawn relative to its own average in the Band. Where yellow is smooth and blue is ragged, the raggedness is the room. A feature present in both belongs to the speaker.</td></tr>
   <tr><td>Distortion</td><td>Second harmonic, third harmonic and their total (second to fifth), relative to the fundamental, against the frequency of the fundamental. Dashed: what the noise alone would read.</td><td>A curve lying on the dashed line is noise, not distortion. Curves stop where the fundamental is too weak to compare with, and before the top of the sweep.</td></tr>
 </table></div>
 
@@ -1241,6 +1254,36 @@
 <p>For a correction, set it as low as the speaker plays well: about 50 Hz for the JBL PartyBox. A correction that stops at 200 Hz leaves the bass as it was. On the JBL that was a hump of 5 to 6 dB (left) and 4 to 5 dB (right) at 63 to 80 Hz, under a midrange and treble that were now flat, and the corrected sound was heard as a bit muffled. Do not go below the frequency where the output falls away, or the correction spends its boost there.</p>
 <p>Measure again after moving the speakers or the seat. A pair made for one position of the JBL would have left 3.1 dB rms of unevenness at another, hardly better than no correction (calculated, 50 to 8000 Hz).</p>
 
+<h3 id="target">The target</h3>
+<p>A flat response at the seat often sounds bright. Bass is helped by the room and treble is not, and recordings are made with that in mind. So a response that falls gently towards the treble is the usual aim. How much is a matter of taste: try &minus;0.5 and &minus;1 dB per octave and compare them with flat by ear.</p>
+<ul>
+  <li><b>Slope.</b> &minus;1 makes each octave 1 dB quieter than the one below it. Over a band of 50 to 8000 Hz that is 7 dB from end to end. The limit is 3 dB per octave either way.</li>
+  <li><b>Curve...</b> takes the shape from a text file with a frequency and a level in dB on each line, at least two lines, frequencies rising. It is added to the slope. The button then reads <b>No curve</b>; press it to go back.</li>
+  <li><b>Outside the Band.</b> Above it the target stays where it was at the edge, so the treble does not step back up. Below it the correction fades out within half an octave, so the deep bass is not raised.</li>
+  <li><b>Unevenness</b> in a correction's details is counted from its target, not from flat. Flatness in band on the front panel is always counted from flat, so a run played through a sloping correction reads less flat there than it is meant to be.</li>
+  <li><b>Music run mode always aims for flat.</b> Design from sweeps to use a target.</li>
+</ul>
+
+<h3 id="dips">Dips that are left alone</h3>
+<p>Where a reflection arrives half a wave late it cancels the direct sound and leaves a dip. More level does not fill it, because the reflection gets louder too, and a few centimetres away the dip is at another frequency. Boosting it wastes the amplifier's power and is wrong everywhere else. A dip of 3 dB or more is judged by the first of these that can tell:</p>
+<ol>
+  <li><b>The speaker alone</b> (the gated response) has the dip, or does not. The gate is ended ahead of the first strong reflection for this. It cannot tell at low frequencies.</li>
+  <li><b>Several positions,</b> when averaging: at least half have it, or they do not.</li>
+  <li><b>One position:</b> the phase turns half a cycle more across the dip than on either side of it. The late sound is then stronger than the direct sound.</li>
+  <li><b>One position:</b> the dip is narrower than a third of an octave. A speaker's own dips are usually wider.</li>
+</ol>
+<p>The rule was tried on saved sweeps, by calculating how a correction designed from one sweep would do at the positions of the others (unevenness, dB rms):</p>
+<div class="tablewrap"><table>
+  <tr><th>Correction from one sweep</th><th>All dips boosted</th><th>Reflection dips left alone</th></tr>
+  <tr><td>JBL PartyBox, left; right</td><td>2.85; 2.60</td><td>2.52; 2.35</td></tr>
+  <tr><td>LRS+, left; right</td><td>0.97; 0.91</td><td>1.33; 1.30</td></tr>
+</table></div>
+<ul>
+  <li><b>On the LRS+ it did worse,</b> and part of that is a wrong judgement. The dip near 1.1 kHz was called a reflection, but earlier tests found that it arises within 3 ms, before the first strong reflection. The LRS+ sweeps were also all made at nearly the same spot, where filling that spot's dips always looks good. Until there are sweeps from several positions this is not settled.</li>
+  <li><b>With several positions averaged it changed nothing,</b> on either speaker: averaging had already removed the dips that move. So the surest way is still to <a href="#average">average</a>.</li>
+  <li><b>What it cannot tell:</b> a wide dip at a low frequency from one position, such as the lowest dip of a reflection off the floor. It is boosted as if it were the speaker's, up to Max boost.</li>
+</ul>
+
 <h3 id="average">Averaging several positions</h3>
 <p>A sweep at one position holds dips and peaks that belong to that spot. A correction designed from it is good there and can be worse than none a short way off. <b>Average several sweeps...</b> designs one correction from sweeps of the same speaker with the microphone at several positions. What the positions share, the speaker and the broad effect of the room, stays; what belongs to one spot is averaged down.</p>
 <ol>
@@ -1259,6 +1302,39 @@
 </table></div>
 <p>What is averaged is the power at each frequency. Sweeps that differ in channel, output device, microphone, calibration file, or shared against exclusive mode are refused. The software cannot know where the microphone stood: if the sweeps differ by less than 0.5 dB rms it asks whether they were all made at one position.</p>
 <p>In a calculation with a known speaker and one strong reflection, five spots averaged gave a correction that did as well at four new spots as knowing the speaker exactly (3.1 dB rms left, all of it the reflection; 3.6 dB uncorrected). A correction from one spot made the new spots worse, 4.5 dB. On the three JBL sweeps in the picture the fair test gained only 0 to 0.4 dB: two spots are too few to design from, and the speaker had moved. It has not yet been tried with five positions around a seat.</p>
+
+<h3 id="compare">Comparing measurements, and REW</h3>
+<p><b>Compare measurements...</b> lays the responses of any number of sweeps over each other. The one on screen in Sweep mode is there when the window first opens; add others with <b>Add files...</b>. Tick what to show. The highlighted one is the reference, and the lower plot shows how the others differ from it.</p>
+<figure><img src="images/compare.png" alt="The Compare measurements window with three sweeps"><figcaption>Left JBL PartyBox at three positions. Above 2.5 kHz they agree within about 3 dB, which is the speaker. Below, each position has its own dips, which is the room.</figcaption></figure>
+<ul>
+  <li><b>Same level inside the Band</b> takes out differences in volume and distance, so that only the shape is compared. Untick it to see the levels as recorded; that is meaningful only at the same volume setting.</li>
+  <li><b>Smoothing</b> is for the display. 1/6 octave is what corrections are designed from.</li>
+  <li><b>The figure under each name</b> is its rms difference from the reference, inside the Band.</li>
+</ul>
+<p>REW (Room EQ Wizard) is a well-known free measurement program. The two can exchange files:</p>
+<ul>
+  <li><b>From speakercal to REW.</b> Highlight a sweep and press <b>Export the highlighted one for REW...</b>. It writes two files. The text file is the frequency response with its phase; open it in REW with Import frequency response, in its File menu. The WAV file is the impulse response; open it with Import impulse response, in the same menu, and REW can then make its own waterfall, decay and gating from it. The levels are relative: the text file is set to 75 dB on average from 200 Hz to 8 kHz.</li>
+  <li><b>From REW to speakercal.</b> In REW use Export measurement as text, in its File menu, then <b>Add files...</b> here. Any text file with a frequency and a level on each line works.</li>
+  <li><b>As a check.</b> Measure the same speaker with both programs, the microphone untouched, the volume unchanged and Equalizer APO's correction off. The curves should lie on each other. That has not been done yet. The export was tested by reading the text file back here (0.15 dB rms or less from the original on three real sweeps), not by opening it in REW.</li>
+</ul>
+
+<h3 id="decay">Decay and reverberation time</h3>
+<p><b>Decay...</b> shows how long the room keeps each frequency going after the sound has stopped. It uses the sweep's impulse response, so no new measurement is needed. This is the view for deciding about sound-absorbing panels, and for seeing what they did.</p>
+<figure><img src="images/decay.png" alt="The Decay window with two sweeps"><figcaption>Two rooms. The map and the blue line: the LRS+ in the audio room, 0.35 s from 200 Hz to 4 kHz, with the bass at 40 to 60 Hz ringing about twice as long. Amber: the JBL in another house, 0.80 s.</figcaption></figure>
+<div class="scroll"><table>
+  <tr><th>Item</th><th>Meaning</th></tr>
+  <tr><td>Map</td><td>Level (colour) against frequency and time after the direct sound. A bright streak running down is a frequency that rings. <b>Each frequency from its own peak</b> compares how long they ring; <b>All from the loudest</b> shows what is left to hear. The pointer reads the level.</td></tr>
+  <tr><td>Decay time, solid</td><td>The time to fall 60 dB, for each third of an octave. It is read from the fall between 5 and 25 dB down (T20) and scaled up.</td></tr>
+  <tr><td>Decay time, dashed</td><td>The same from the first 10 dB only (early decay). It is closer to what is heard, and jumps about more.</td></tr>
+  <tr><td>Text below</td><td>The middle value from 200 Hz to 4 kHz, the longest, and every band that rings more than half as long again as the middle value. Those are the ones to treat first.</td></tr>
+</table></div>
+<ul>
+  <li><b>Before and after panels.</b> Make a sweep, put up the panels, and make another with nothing else moved. Load the first, then press <b>Compare with...</b> for the second.</li>
+  <li><b>Gaps in the lines</b> are bands without a trustworthy figure: the sound sank into the noise too soon, or it died away faster than the band's own filter can follow.</li>
+  <li><b>Thin panels do little for the bass.</b> Ringing at 40 to 60 Hz needs thick absorbers or bass traps, usually in corners. Panels of a few centimetres work on the midrange and treble.</li>
+  <li><b>In the bass, position matters.</b> Below about 200 Hz the room has separate resonances, and the figure belongs to where the microphone stood. The map also smears time there: at 50 Hz by some 40 ms.</li>
+  <li><b>Checked on simulated rooms.</b> With known decay times between 0.3 and 0.7 s the bands read within 20% (average of four rooms), and a resonance at 63 Hz added on purpose was found.</li>
+</ul>
 
 <h3 id="pilot">Lost samples and the timing pilot</h3>
 <p>A recording device can lose or repeat a single sample now and then. The UMIK-1 on the development laptop lost one about every 6 seconds (section 18). One sample is 21 &micro;s, far too little to hear, but it matters to a sweep: every frequency after the lost sample is measured one sample early against the frequencies before it.</p>
@@ -1357,10 +1433,14 @@
 <ol>
   <li><b>Place the microphone close to the panel,</b> where the speaker is loud against the room. The room's own response drops out of the calculation, but its noise does not.</li>
   <li><b>Set the volume.</b> The test peaks at &minus;20 dBFS at most, while songs peak near 0. For the test to move the panel as far as loud music does, the volume control has to be higher than for listening. Raise it in small steps, note by how many dB, and stop if anything sounds strained. The difference is given to the export as <code>--volume</code>, for example <code>--volume -10</code> if the volume was 10 dB higher during the test than it will be for listening.</li>
-  <li><b>Run the test</b> for each speaker (see <a href="#cli">Command line</a>, Distortion). It plays 28 seconds, fits the model in about 10 seconds, and plays the 28 seconds again corrected.</li>
-  <li><b>Read the table.</b> The last column is how many dB each kind of distortion came down. Figures close to the noise line cannot come down further.</li>
-  <li><b>Write a song</b> with <code>export</code>, giving it both models and the volume difference.</li>
+  <li><b>Open Distortion test...</b> in Sweep mode or under Tools. It uses the Output, Channel, Input and Mic cal of the front panel, and the Lead-in of Sweep mode.</li>
+  <li><b>Choose the levels and press START.</b> They are played from the quietest to the loudest, about 30 seconds each. The model is then fitted to the loudest, and that level is played once more corrected. <b>Stop after this level</b> ends the test early.</li>
+  <li><b>Read the plots and the table.</b> Each level has its own line, and green is the corrected test. The last column is how many dB each kind of distortion came down. Figures close to the noise line cannot come down further.</li>
+  <li><b>Press Save distortion correction,</b> and repeat for the other speaker.</li>
+  <li><b>Write songs</b> in <a href="#correct-songs">Correct songs</a>, choosing both models and the volume difference. The <code>export</code> command does the same.</li>
 </ol>
+<figure><img src="images/distortion.png" alt="The Distortion test window"><figcaption>The Distortion test on the simulated panel at three levels. No sound is played for this one, and it cannot be saved.</figcaption></figure>
+<p><b>Why several levels.</b> Real distortion of the speaker grows with level: the second harmonic by about 1 dB for each dB, the third by about 2. A line that does not move, or goes down as the level goes up, is noise. The lines also show how loud the speaker plays before its distortion climbs.</p>
 <h3>What is played</h3>
 <p>A sweep from 30 Hz to 2.4 kHz, then four pairs of tones: 53 and 83, 61 and 271, 71 and 613, 97 and 181 Hz. Markers and the <a href="#pilot">timing pilot</a> go with it as in a sweep. The sweep gives the harmonics at every frequency. The pairs show how the sum and difference tones depend on how far each tone moves the panel, which a sweep alone cannot tell.</p>
 <h3>How it works</h3>
@@ -1373,7 +1453,8 @@
 </ul>
 <h3>Limits built in</h3>
 <ul>
-  <li><b>Level.</b> The test never passes &minus;20 dBFS, and the corrected test never &minus;17.</li>
+  <li><b>Level.</b> The test never passes &minus;20 dBFS, and the corrected test never &minus;17. The marker chirps are at about &minus;20 dBFS whatever the level chosen, so with a quiet test they are the loudest thing heard.</li>
+  <li><b>Rising levels.</b> The window does not go on to a louder level if a harmonic has reached a third of the tone (&minus;10 dB), or if the next level would overload the microphone's input. It says so, and uses the loudest level it played.</li>
   <li><b>Movement.</b> Undoing the squashing of loud bass moves the panel further. The corrected signal may do that up to the movement the test itself made. Beyond it, it may ask for at most 2 dB more movement than the plain song; if it would ask for more, only a share of the correction is used. The export prints that share, and how far the song goes beyond what was measured.</li>
   <li><b>A model that does not fit is not used.</b> If more than 30% of the sum and difference tones is left unexplained, nothing is corrected. That happens when there is too little distortion to measure, and when the distortion does not come from the panel's movement, as with a microphone that distorts.</li>
 </ul>
@@ -1402,7 +1483,7 @@
 
 <h2 id="limits">18. Current limits</h2>
 <ul>
-  <li><b>Distortion correction has been tested in simulation only,</b> and has no place on the front panel yet (see <a href="#distortion">section 17</a>).</li>
+  <li><b>Distortion correction has been tested in simulation only</b> (see <a href="#distortion">section 17</a>).</li>
   <li><b>The stream integrity test covers playback, in clock synchronization mode.</b> A music run has no such verdict; there, lost audio shows as an Explained figure far below 90%. Lost audio on the recording side has not been seen and is not tested for separately.</li>
   <li><b>Slow timing wander is followed in music runs only.</b> In clock synchronization mode it appears as a smooth curve in the marker timing residual; the piecewise display follows it there, but the linear fit and the Residual readout do not.</li>
   <li><b>Playback in exclusive mode is fed by polling with a 200 ms buffer.</b> The event-driven method lost audio on the Outlaw RR2160 Mk II's USB input without reporting an error.</li>

@@ -1,6 +1,8 @@
 """Render the screenshots used by the user manual into docs/images.
 
-    python tools/make_manual_images.py [fifine_capture.npz] [builtin_capture.npz]
+    python tools/make_manual_images.py [--sweep] [fifine_capture.npz] [builtin_capture.npz]
+
+With --sweep, only the pictures of Sweep mode and the windows opened from it are drawn.
 
 Run it again whenever the front panel changes, then run build_manual.py.
 """
@@ -23,8 +25,9 @@ OUT = ROOT / "docs" / "images"
 
 
 def main() -> int:
-    fifine = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "captures" / "sync_20261219_104024.npz"
-    builtin = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "captures" / "sync_20261219_104158.npz"
+    given = [a for a in sys.argv[1:] if a != "--sweep"]
+    fifine = Path(given[0]) if given else ROOT / "captures" / "sync_20261219_104024.npz"
+    builtin = Path(given[1]) if len(given) > 1 else ROOT / "captures" / "sync_20261219_104158.npz"
     OUT.mkdir(parents=True, exist_ok=True)
 
     app = QtWidgets.QApplication(sys.argv[:1])
@@ -67,6 +70,19 @@ def main() -> int:
         win._on_report(rep)
         win.p_wave.enableAutoRange()
 
+    if "--sweep" not in sys.argv:
+        clock_and_music(win, fifine, builtin, settle, show, full, widget, panel, plot)
+    sweep_mode(win, settle, full, panel)
+
+    win.close()
+    win.deleteLater()
+    app.processEvents()
+    for p in sorted(OUT.glob("*.png")):
+        print(f"{p.name:28} {p.stat().st_size // 1024:>5} KB")
+    return 0
+
+
+def clock_and_music(win, fifine, builtin, settle, show, full, widget, panel, plot):
     # --- real capture with the temporary USB microphone ---------------------
     if fifine.exists():
         show(load_capture(fifine))
@@ -169,7 +185,10 @@ def main() -> int:
         settle()
         viewer.grab().save(str(OUT / "correction_viewer.png"))
         viewer.close()
-    # --- sweep mode, on the simulated chain (two reflections and a known distortion)
+
+
+def sweep_mode(win, settle, full, panel):
+    # --- on the simulated chain (two reflections and a known distortion)
     from speakercal.sweep import SweepSpec, analyze_sweep, build_sweep_schedule
 
     spec = SweepSpec()
@@ -194,14 +213,40 @@ def main() -> int:
         settle()
         view.grab().save(str(OUT / "average.png"))
         view.close()
-    win.set_mode(0)
+        from speakercal.compare import load_trace
 
-    win.close()
-    win.deleteLater()
-    app.processEvents()
-    for p in sorted(OUT.glob("*.png")):
-        print(f"{p.name:28} {p.stat().st_size // 1024:>5} KB")
-    return 0
+        win.load_path(spots[-1], blocking=True)  # opens with the sweep on screen
+        win.sweep.sp_lo.setValue(50)
+        compare = win.open_study("compare")
+        compare.add([load_trace(p) for p in spots[:2]])
+        settle()
+        compare.read_at(200.0)
+        settle()
+        compare.grab().save(str(OUT / "compare.png"))
+        compare.close()
+    # --- decay: the LRS+ in the audio room, and the JBL in another house
+    rooms = [ROOT / "captures" / f"sweep_{n}.npz" for n in ("20261220_200320", "20261225_154745")]
+    if all(p.exists() for p in rooms):
+        from speakercal.sweep import load_sweep_capture
+
+        decay = win.open_study("decay")
+        for k, p in enumerate(rooms):
+            decay.put(decay._decay(load_sweep_capture(p)), k == 1)
+        decay.cb_which.setCurrentIndex(0)
+        settle()
+        decay.grab().save(str(OUT / "decay.png"))
+        decay.close()
+    # --- the distortion test, on the simulated panel
+    from speakercal.distortion import run_levels, simulated_player
+
+    test = win.open_study("distortion")
+    test.sp_to.setValue(-20)
+    test.simulated = True
+    test.show_run(run_levels(simulated_player(48000), 48000, test.specs(), "Left"))
+    settle()
+    test.grab().save(str(OUT / "distortion.png"))
+    test.close()
+    win.set_mode(0)
 
 
 if __name__ == "__main__":

@@ -32,14 +32,15 @@ class _Batch(QtCore.QThread):
     row_started = QtCore.Signal(int)
     row_done = QtCore.Signal(int, object)
 
-    def __init__(self, left: Correction, right: Correction, jobs: list[Job], parent=None):
+    def __init__(self, left: Correction, right: Correction, jobs: list[Job], parent=None, distortion=None, volume_db=0.0):
         super().__init__(parent)
+        self.distortion, self.volume_db = distortion, volume_db
         self.left, self.right, self.jobs = left, right, jobs
         self.stop = False
 
     def run(self):
         correct_songs(self.left, self.right, self.jobs, on_start=self.row_started.emit, on_result=self.row_done.emit,
-                      should_stop=lambda: self.stop)
+                      should_stop=lambda: self.stop, distortion=self.distortion, volume_db=self.volume_db)
 
 
 class CorrectSongsDialog(QtWidgets.QDialog):
@@ -90,7 +91,28 @@ class CorrectSongsDialog(QtWidgets.QDialog):
                                 "It then corrects everything played to the device, streaming included, with no\n"
                                 "corrected files.")
         form.addWidget(self.btn_apo, 5, 0)
-        form.setRowStretch(6, 1)
+        # What the speakers add of their own, taken out beforehand (Distortion test).
+        self.models: list = []
+        self.cmb_model = {}
+        line = QtWidgets.QHBoxLayout()
+        for side in ("Left", "Right"):
+            cmb = QtWidgets.QComboBox()
+            cmb.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            cmb.setMinimumContentsLength(6)
+            cmb.setToolTip(f"The {side.lower()} speaker's distortion correction, from Tools > Distortion test. Choose both or neither.\n"
+                           "It goes into the corrected copies only: Equalizer APO cannot do it.")
+            line.addWidget(cmb, 1)
+            self.cmb_model[side] = cmb
+        form.addWidget(QtWidgets.QLabel("Distortion correction, left and right"), 6, 0)
+        form.addLayout(line, 7, 0)
+        line = QtWidgets.QHBoxLayout()
+        self.sp_volume = QtWidgets.QDoubleSpinBox(minimum=-40, maximum=20, value=0, decimals=1, suffix=" dB")
+        self.sp_volume.setToolTip("How far from its position in the distortion test the volume control will be when the songs are played.\n"
+                                  "Distortion depends on how loud it is: the correction is right at one volume only.")
+        line.addWidget(QtWidgets.QLabel("Volume against the test"))
+        line.addWidget(self.sp_volume)
+        form.addLayout(line, 8, 0)
+        form.setRowStretch(9, 1)
         holder = QtWidgets.QWidget()
         holder.setLayout(form)
         holder.setMaximumWidth(330)
@@ -195,6 +217,9 @@ class CorrectSongsDialog(QtWidgets.QDialog):
         self.ed_suffix.textChanged.connect(lambda _: self._setup_changed())
         for cmb in self.cmb.values():
             cmb.currentIndexChanged.connect(lambda _: self._pair_changed())
+        for cmb in self.cmb_model.values():
+            cmb.currentIndexChanged.connect(lambda _: self._setup_changed())
+        self.sp_volume.valueChanged.connect(lambda _: self._setup_changed())
         self.tree.itemSelectionChanged.connect(self._update_buttons)
         self.proxy = pg.SignalProxy(p.scene().sigMouseMoved, rateLimit=30, slot=self._moved)
 
@@ -222,7 +247,30 @@ class CorrectSongsDialog(QtWidgets.QDialog):
             k = next((i for i, c in enumerate(self.corrections) if same_correction(c, want)), -1) if want else -1
             cmb.setCurrentIndex(k)
             cmb.blockSignals(False)
+        from .distortion import list_models
+
+        picked = {side: self.chosen_model(side) for side in self.cmb_model}
+        self.models = list_models(self.correction_dir)
+        for side, cmb in self.cmb_model.items():
+            cmb.blockSignals(True)
+            cmb.clear()
+            cmb.addItems(["none", *(m.title for m in self.models)])
+            k = next((i for i, m in enumerate(self.models) if picked[side] and m.path == picked[side].path), -1)
+            cmb.setCurrentIndex(k + 1)
+            cmb.setEnabled(bool(self.models))
+            cmb.blockSignals(False)
         self._pair_changed()
+
+    def chosen_model(self, side: str):
+        k = self.cmb_model[side].currentIndex() - 1
+        return self.models[k] if 0 <= k < len(self.models) else None
+
+    def distortion(self) -> list | None:
+        """Both speakers' models, or None. Raises ValueError if only one is chosen."""
+        pair = [self.chosen_model("Left"), self.chosen_model("Right")]
+        if any(pair) and not all(pair):
+            raise ValueError("Choose a distortion correction for both speakers, or for neither.")
+        return pair if all(pair) else None
 
     def chosen(self, side: str) -> Correction | None:
         k = self.cmb[side].currentIndex()
@@ -384,6 +432,8 @@ class CorrectSongsDialog(QtWidgets.QDialog):
         for w in (self.btn_files, self.btn_folder, self.btn_clear, self.btn_dir, self.ed_dir, self.ed_suffix,
                   self.cmb["Left"], self.cmb["Right"]):
             w.setEnabled(not busy)
+        for w in (*self.cmb_model.values(), self.sp_volume):
+            w.setEnabled(not busy and bool(self.models))
         self.btn_apo.setEnabled(self.chosen("Left") is not None and self.chosen("Right") is not None)
         self.btn_remove.setEnabled(not busy and bool(self.tree.selectedItems()))
         self.btn_clear.setEnabled(not busy and bool(self.songs))
@@ -442,10 +492,15 @@ class CorrectSongsDialog(QtWidgets.QDialog):
         left, right = self.chosen("Left"), self.chosen("Right")
         if left is None or right is None or not self.ready_jobs() or self.batch is not None:
             return False
+        try:
+            distortion = self.distortion()
+        except ValueError as err:
+            self._say(str(err), BAD)
+            return False
         self.results = {}
         self._rebuild()
         self.remember()
-        self.batch = _Batch(left, right, list(self.jobs), self)
+        self.batch = _Batch(left, right, list(self.jobs), self, distortion, float(self.sp_volume.value()))
         self.batch.row_started.connect(self._row_started)
         self.batch.row_done.connect(self._row_done)
         self.batch.finished.connect(self._finished)

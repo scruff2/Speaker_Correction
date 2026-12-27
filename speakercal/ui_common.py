@@ -113,3 +113,51 @@ def fmt_time(seconds: float) -> str:
     if a >= 1e-3:
         return f"{seconds * 1e3:.4f} ms"
     return f"{seconds * 1e6:.2f} us"
+
+
+def freq_plot(ylabel: str, title: str = ""):
+    """A plot against frequency, 20 Hz to 20 kHz, in the front panel's style."""
+    import math
+
+    import pyqtgraph as pg
+
+    w = pg.PlotWidget(background=BG)
+    p = w.getPlotItem()
+    p.setLogMode(x=True, y=False)
+    set_log_freq_ticks(p)
+    p.setLabel("bottom", "frequency (Hz)")
+    p.setLabel("left", ylabel)
+    p.showGrid(x=True, y=True, alpha=0.25)
+    for side in ("left", "bottom"):
+        p.getAxis(side).enableAutoSIPrefix(False)
+    if title:
+        p.setTitle(title, size="9pt")
+    p.setXRange(math.log10(20.0), math.log10(20000.0), padding=0)
+    return w
+
+
+class JobRunner:
+    """For a window with a status line (`lbl_status`) that runs one background job at a time."""
+
+    worker = None
+
+    def busy(self) -> bool:
+        return self.worker is not None and self.worker.isRunning()
+
+    def say(self, text: str, colour: str = DIM):
+        self.lbl_status.setText(text)
+        self.lbl_status.setStyleSheet(f"color: {colour};")
+
+    def start_job(self, job, message: str, on_ok, buttons=()) -> bool:
+        if self.busy():
+            return False
+        for b in buttons:
+            b.setEnabled(False)
+        self.say(message, WARN)
+        self.worker = Worker(job, self)
+        self.worker.ok.connect(on_ok)
+        self.worker.failed.connect(lambda text: self.say(text.removeprefix("ValueError: "), BAD))
+        self.worker.progress.connect(lambda text: self.say(text, WARN))
+        self.worker.finished.connect(lambda: [b.setEnabled(True) for b in buttons])
+        self.worker.start()
+        return True

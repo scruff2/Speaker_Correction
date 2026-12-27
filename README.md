@@ -22,8 +22,13 @@ the recording with what was played.
   speaker without the room (gated), the timing of reflections, and harmonic
   distortion. The sweep level is capped in the software at -20 dBFS.
 - **Distortion correction.** Measures what the speaker adds of its own in the bass,
-  fits a model of it, and takes it out of a song beforehand. Command line only, and
-  tested in simulation only so far.
+  at several levels, fits a model of it, and takes it out of a song beforehand.
+  Tested in simulation only so far.
+- **Target and dips.** A correction can aim for a gentle slope or a curve of your own
+  instead of flat, and leaves alone the dips that reflections make.
+- **Compare.** Lays sweeps over each other, and exchanges measurements with REW.
+- **Decay.** A map of how each frequency rings in the room, and reverberation time in
+  third octaves, for one sweep or two (before and after panels).
 
 The full description is in **`speakercal User Manual.html`** (open it in a browser).
 
@@ -65,6 +70,7 @@ py -3.12 -m venv .venv
 - `captures/`: the raw recordings of each run. They are large and contain excerpts
   of commercial music.
 - `corrected/`: corrected copies of whole songs.
+- `rew/`: sweeps exported for REW.
 - `.venv/`: the Python environment; recreate it with the commands above.
 
 `tools/make_manual_images.py` renders some of the manual's pictures from files in

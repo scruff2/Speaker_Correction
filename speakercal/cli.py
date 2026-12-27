@@ -262,16 +262,23 @@ def cmd_music(args) -> int:
 def cmd_correct(args) -> int:
     """Design a correction from a saved music or sweep capture and, optionally, write a corrected copy of a song."""
     from .average import average_captures
-    from .correct import design_correction, export_corrected_wav, flatness_db
+    from .correct import design_correction, export_corrected_wav
     from .mic_cal import mic_title
     from .music import load_music_capture
+    from .dips import of_sweep
     from .sweep import load_sweep_capture
+    from .target import Target
 
     band = (args.band[0], args.band[1])
-    limits = dict(max_boost_db=args.max_boost, max_cut_db=args.max_cut, fraction=args.smooth)
+    try:
+        target = Target.from_file(args.curve, args.slope) if args.curve else Target(args.slope)
+    except ValueError as err:
+        print(err)
+        return 2
+    limits = dict(max_boost_db=args.max_boost, max_cut_db=args.max_cut, fraction=args.smooth, target=target)
     if len(args.capture) > 1:
         try:
-            avg = average_captures(args.capture, band, print, label=args.label, **limits)
+            avg = average_captures(args.capture, band, print, label=args.label, leave_dips=not args.fill_dips, **limits)
         except ValueError as err:
             print(err)
             return 2
@@ -289,15 +296,18 @@ def cmd_correct(args) -> int:
         print(f"Analysing {capture.name} ...")
         rep = load_sweep_capture(capture, band=band) if sweep else load_music_capture(capture, band)
         corr = design_correction(rep.f, rep.h_room if sweep else rep.h, band, source=capture.name,
-                                 label=args.label or rep.info.get("channel", ""), mic=mic_title(rep.info), **limits)
+                                 label=args.label or rep.info.get("channel", ""), mic=mic_title(rep.info),
+                                 dips=of_sweep(rep, band, args.smooth) if sweep and not args.fill_dips else None, **limits)
     path = corr.save(CAPTURE_DIR.parent / "corrections")
     inb = (corr.f >= band[0]) & (corr.f <= band[1])
     rows = [
         ("Band", f"{band[0]:.0f} to {band[1]:.0f} Hz, smoothing 1/{corr.fraction} octave"),
-        ("Flatness before, rms", f"{flatness_db(corr.f, corr.before_db, band):.1f} dB"),
-        ("Flatness predicted, rms", f"{flatness_db(corr.f, corr.predicted_db, band):.1f} dB"),
+        ("Flatness before, rms", f"{corr.unevenness(corr.before_db):.1f} dB"),
+        ("Flatness predicted, rms", f"{corr.unevenness(corr.predicted_db):.1f} dB"),
         ("Gain range in band", f"{np.min(corr.gain_db[inb]):+.1f} to {np.max(corr.gain_db[inb]):+.1f} dB "
                                f"(limits +{corr.max_boost_db:.0f} / -{corr.max_cut_db:.0f})"),
+        ("Target", corr.target),
+        ("Dips left alone", ", ".join(f"{d['hz']:.0f} Hz ({d['why']})" for d in corr.dips) or "none"),
         ("Saved correction", str(path)),
     ]
     if args.song:
@@ -399,7 +409,7 @@ def cmd_sweep(args) -> int:
 
 def cmd_distortion(args) -> int:
     """Measure a speaker's own distortion, fit the model that cancels it, and test the cancelling."""
-    from .distortion import DistortionModel, TestSpec, run_distortion, save_recording
+    from .distortion import DistortionModel, TestSpec, hardware_player, run_distortion, save_recording, simulated_player
 
     side = ("Left", "Right")[args.channel] if args.channel in (0, 1) else f"Channel {args.channel}"
     try:
@@ -409,29 +419,16 @@ def cmd_distortion(args) -> int:
         print(f"Not played: {err}")
         return 2
     if args.sim:
-        from .sim import panel_speaker, simulate_chain
-
-        def play(x):
-            y = panel_speaker(x, args.fs)
-            rec, _ = simulate_chain(y, args.fs, args.fs, ppm=args.ppm, channel=False, nonlinearity=0.0, noise_dbfs=-70.0)
-            return rec, args.fs, {"source": f"simulated panel, {args.ppm:+.1f} ppm", "channel": side}
+        play = simulated_player(args.fs, args.ppm, side)
     else:
-        from .audio_io import ExclusiveModeError, SilentInputError, find_device, play_record
+        from .audio_io import find_device
 
         out_dev, in_dev = find_device(args.out, "output"), _input_device(getattr(args, "in"))
-        fs_rec, extra = int(in_dev.default_fs), {}
+        extra = {}
         if not _add_calibration(args, in_dev.name, extra):
             return 2
         print(f"Playing on '{out_dev.name}', {side}, at {spec.level_dbfs:.0f} dBFS; recording '{in_dev.name}'.")
-
-        def play(x):
-            try:
-                cap = play_record(out_dev, in_dev, x, args.fs, fs_rec, out_channel=args.channel, prefer_exclusive=not args.shared)
-            except (SilentInputError, ExclusiveModeError) as err:
-                raise ValueError(err) from err
-            return cap.rec, fs_rec, {"source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
-                                     "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
-                                     "channel": side, **extra}
+        play = hardware_player(out_dev, in_dev, args.fs, args.channel, not args.shared, extra)
 
     def keep(kind, rec, fs_rec, info):
         if not args.sim:
@@ -638,6 +635,10 @@ def main(argv=None) -> int:
     c.add_argument("--max-cut", type=float, default=24.0, help="largest cut, dB")
     c.add_argument("--smooth", type=int, default=6, help="smoothing, 1/N octave")
     c.add_argument("--label", default="", help="what the correction is for, e.g. Left (default: the channel of the capture)")
+    c.add_argument("--slope", type=float, default=0.0, help="target slope, dB per octave: 0 is flat, -1 falls 1 dB per octave")
+    c.add_argument("--curve", type=Path, help="text file with the target's shape: a frequency and a level in dB per line")
+    c.add_argument("--fill-dips", action="store_true",
+                   help="boost every dip up to the limit, those that reflections make included (sweeps only)")
     c.set_defaults(func=cmd_correct)
 
     sub.add_parser("devices", help="list audio devices").set_defaults(func=cmd_devices)

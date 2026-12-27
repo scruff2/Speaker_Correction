@@ -239,6 +239,10 @@ class DistortionModel:
         }
 
     @property
+    def title(self) -> str:
+        return f"{self.label or 'no label'}  ({self.created[:16]}, {self.level_dbfs:.0f} dBFS)"
+
+    @property
     def trusted(self) -> bool:
         return self.probe_error <= MAX_PROBE_ERROR
 
@@ -434,6 +438,106 @@ class Result:
             out.append({"what": f"{a:.0f} + {b:.0f} Hz, sum and difference tones", "before": db,
                         "after": self.corrected.products_db[k][2] if self.corrected else float("nan")})
         return out
+
+
+STOP_DB = -10.0  # a harmonic this strong, about a third of the tone: no louder level is played
+STEP_ROOM = 0.9  # nor one that would bring the recording's peak past this share of full scale
+
+
+@dataclass
+class LevelRun:
+    """The test at several levels, quietest first, and the correction fitted at the loudest."""
+
+    plain: list  # of Distortion
+    result: Result | None
+    stopped: str = ""  # why the louder levels were not played, if they were not
+
+
+def run_levels(play, fs: int, specs: list[TestSpec], label: str = "", say=lambda text: None,
+               keep=lambda name, rec, fs_rec, info: None, should_stop=lambda: False) -> LevelRun:
+    """Play the test at each level, quietest first, stopping before a level that would be too much; then fit the
+    model to the loudest and play that level again corrected. `play` and `keep` are as in run_distortion."""
+    specs = sorted(specs, key=lambda s: s.level_dbfs)
+    plain, stopped, info = [], "", {}
+    for k, spec in enumerate(specs):
+        if should_stop():
+            stopped = "stopped by hand"
+            break
+        say(f"Playing at {spec.level_dbfs:.0f} dBFS, {k + 1} of {len(specs)} ...")
+        sched = build_schedule(fs, spec)
+        rec, fs_rec, info = play(sched.samples)
+        keep("plain", rec, fs_rec, info)
+        try:
+            rep = analyze(sched, spec, rec, fs_rec, info)
+        except ValueError as err:
+            if not plain:
+                raise
+            stopped = f"at {spec.level_dbfs:.0f} dBFS {err}"
+            break
+        plain.append(rep)
+        if k + 1 < len(specs):
+            worst = max((v for lo, hi in BANDS for n in (2, 3) if np.isfinite(v := rep.band(lo, hi, n))), default=-np.inf)
+            step = db_to_lin(specs[k + 1].level_dbfs - spec.level_dbfs)
+            if worst > STOP_DB:
+                stopped = f"a harmonic reached {worst:.0f} dB at {spec.level_dbfs:.0f} dBFS, so nothing louder was played"
+            elif rep.rec_peak * step > STEP_ROOM:
+                stopped = "the next level would have overloaded the microphone's input"
+            if stopped:
+                break
+    if not plain or should_stop():
+        return LevelRun(plain, None, stopped or "stopped by hand")
+    say("Fitting the model ...")
+    spec = plain[-1].spec
+    model = fit_model(plain[-1], fs, label, info)
+    if not model.trusted or should_stop():
+        return LevelRun(plain, Result(model, plain[-1]), stopped)
+    say(f"Playing at {spec.level_dbfs:.0f} dBFS, corrected ...")
+    sched = build_schedule(fs, spec, model)
+    rec, fs_rec, info = play(sched.samples)
+    keep("corrected", rec, fs_rec, info)
+    return LevelRun(plain, Result(model, plain[-1], analyze(sched, spec, rec, fs_rec, info)), stopped)
+
+
+def hardware_player(out_dev, in_dev, fs: int, channel: int, exclusive: bool = True, extra: dict | None = None):
+    """A `play` for run_distortion and run_levels that uses the real devices. `extra` is added to the info."""
+    from .audio_io import ExclusiveModeError, SilentInputError, play_record
+
+    fs_rec = int(in_dev.default_fs)
+
+    def play(x):
+        try:
+            cap = play_record(out_dev, in_dev, x, fs, fs_rec, out_channel=channel, prefer_exclusive=exclusive)
+        except (SilentInputError, ExclusiveModeError) as err:
+            raise ValueError(err) from err
+        return cap.rec, fs_rec, {"source": "hardware", "out_device": cap.out_device, "in_device": cap.in_device,
+                                 "out_mode": cap.out_mode, "in_mode": cap.in_mode, "stream_flags": cap.flags(),
+                                 "channel": ("Left", "Right")[channel] if channel in (0, 1) else f"Channel {channel}", **(extra or {})}
+
+    return play
+
+
+def simulated_player(fs: int, ppm: float = 60.0, channel: str = "Left"):
+    """A `play` that uses a simulated panel. No sound."""
+    from .sim import panel_speaker, simulate_chain
+
+    def play(x):
+        rec, _ = simulate_chain(panel_speaker(x, fs), fs, fs, ppm=ppm, channel=False, nonlinearity=0.0, noise_dbfs=-70.0)
+        return rec, fs, {"source": f"simulated panel, {ppm:+.1f} ppm", "channel": channel}
+
+    return play
+
+
+def list_models(folder: Path) -> list[DistortionModel]:
+    """Every saved model that explains what was heard, newest first."""
+    out = []
+    for p in sorted(Path(folder).glob("distortion_*.npz"), reverse=True):
+        try:
+            m = DistortionModel.load(p)
+        except Exception:
+            continue
+        if m.trusted:
+            out.append(m)
+    return out
 
 
 def save_recording(folder: Path, kind: str, spec: TestSpec, fs: int, rec: np.ndarray, fs_rec: int, info: dict) -> Path:

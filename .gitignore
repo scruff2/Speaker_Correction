@@ -12,3 +12,5 @@ corrected/
 correct_songs_settings.json
 # exports for Equalizer APO: made from the corrections, so not kept
 equalizer_apo/
+# measurements exported for REW
+rew/

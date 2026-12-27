@@ -168,7 +168,8 @@ class MusicReport:
 
     def flatness(self) -> float:
         grid, db = self.response_db()
-        return flatness_db(grid, db, self.band)
+        c = self.correction
+        return c.unevenness(db, self.band) if c is not None else flatness_db(grid, db, self.band)
 
     @property
     def model_s(self) -> float:
@@ -243,7 +244,7 @@ class MusicReport:
             **({"correction": {
                 "name": self.correction.name,
                 "trim_db": self.correction_trim_db,
-                "flatness_before_db": flatness_db(self.correction.f, self.correction.before_db, self.band),
+                "flatness_before_db": self.correction.unevenness(self.correction.before_db, self.band),
                 "flatness_after_db": self.flatness(),
                 "measured_from_original": bool(self.measured_from_original),
                 "max_boost_db": self.correction.max_boost_db,

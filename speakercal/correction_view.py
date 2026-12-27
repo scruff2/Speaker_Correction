@@ -189,7 +189,7 @@ class CorrectionViewer(QtWidgets.QDialog):
                 # Only where the correction acts (the band and its fade-out), so that the steep
                 # fall of the response outside it does not take over the scale.
                 inb = sel & (c.f >= c.band[0] / 2**0.5) & (c.f <= c.band[1] * 2**0.5)
-                dev = c.before_db[inb] - c.target_db
+                dev = c.before_db[inb] - c.target_db - (0.0 if c.shape_db is None else c.shape_db[inb])
                 self.curves.append(p.plot(c.f[inb], dev, pen=pg.mkPen(e["colour"], width=1, style=QtCore.Qt.DashLine)))
                 lo, hi = min(lo, float(np.min(dev))), max(hi, float(np.max(dev)))
         first = shown[0]["correction"] if shown else None

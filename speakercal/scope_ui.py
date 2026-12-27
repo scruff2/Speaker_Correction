@@ -88,6 +88,13 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.act_batch.triggered.connect(lambda: self.music.open_batch())
         self.act_view = tools.addAction("&View corrections...")
         self.act_view.triggered.connect(lambda: self.music.open_viewer())
+        self.act_compare = tools.addAction("Co&mpare measurements...")
+        self.act_compare.triggered.connect(lambda: self.open_study("compare"))
+        self.act_decay = tools.addAction("&Decay...")
+        self.act_decay.triggered.connect(lambda: self.open_study("decay"))
+        self.act_distortion = tools.addAction("D&istortion test...")
+        self.act_distortion.triggered.connect(lambda: self.open_study("distortion"))
+        self.study: dict = {}
         self.act_level = tools.addAction("L&evel check...")
         self.act_level.setShortcut("Ctrl+K")
         self.act_level.setStatusTip("Play a steady noise and watch the microphone's level, to set the volume before a measurement")
@@ -113,6 +120,24 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.level_window.show()
         self.level_window.raise_()
         self.level_window.activateWindow()
+
+    def open_study(self, which: str):
+        """The windows that look further into sweeps: compare, decay, distortion. Each is kept once it has been opened."""
+        if which not in self.study:
+            if which == "compare":
+                from .compare_ui import CompareWindow as Window
+            elif which == "decay":
+                from .decay_ui import DecayWindow as Window
+            else:
+                from .distortion_ui import DistortionWindow as Window
+            self.study[which] = Window(self)
+        w = self.study[which]
+        if which != "distortion" and self.sweep.report is not None and not w.traces:
+            w.add_from_screen()
+        w.show()
+        w.raise_()
+        w.activateWindow()
+        return w
 
     def open_live(self):
         """The switch for the correction installed in Equalizer APO. It is a window of its own, not owned

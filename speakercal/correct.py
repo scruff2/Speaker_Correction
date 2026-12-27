@@ -2,7 +2,8 @@
 
 A music run measures the response of the whole chain, speaker and room and
 microphone, from the played signal to the recording. The correction is the
-filter that brings that response to a flat target inside a chosen band:
+filter that brings that response to a target (target.py), flat unless another
+is chosen, inside a chosen band:
 
 * The measured response is smoothed over a fraction of an octave first, so
   that narrow notches from reflections are not "corrected". They belong to
@@ -18,7 +19,7 @@ and the repeatable non-linear remainder are not touched.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from scipy.fft import irfft, rfft, rfftfreq
 from scipy.io import wavfile
 from scipy.signal import fftconvolve
 
+from .target import FLAT, Target
 
 GRID_LO, GRID_HI, GRID_PER_OCTAVE = 20.0, 20000.0, 48
 FADE_OCTAVES = 0.5  # the correction fades out over this much beyond each band edge
@@ -115,6 +117,16 @@ class Correction:
     # The microphone calibration the run was analysed with, e.g. "7226051.txt (0 deg)". Empty: none,
     # so the microphone's own response is part of what the correction corrects.
     mic: str = ""
+    # The target's shape on the grid, dB, and its name. None: flat.
+    shape_db: np.ndarray | None = None
+    target: str = "flat"
+    # Dips that were left alone because no correction can fill them (dips.py): [{"hz", "depth_db", "why"}].
+    dips: list = field(default_factory=list)
+
+    def unevenness(self, resp_db: np.ndarray, band: tuple | None = None) -> float:
+        """How far a response on the grid is from the target's shape inside the band, dB rms."""
+        d = resp_db if self.shape_db is None else resp_db - self.shape_db
+        return flatness_db(self.f, d, band or self.band)
 
     @property
     def peak_gain_db(self) -> float:
@@ -141,10 +153,13 @@ class Correction:
             f"band {self.band[0]:.0f} to {self.band[1]:.0f} Hz, smoothing 1/{self.fraction} octave",
             f"limits +{self.max_boost_db:.0f} / -{self.max_cut_db:.0f} dB, "
             f"gain used {np.min(self.gain_db[inb]):+.1f} to {np.max(self.gain_db[inb]):+.1f} dB",
-            f"response in band: {flatness_db(self.f, self.before_db, self.band):.1f} dB rms before, "
-            f"{flatness_db(self.f, self.predicted_db, self.band):.1f} dB rms predicted"
+            f"target: {self.target}",
+            f"unevenness in band: {self.unevenness(self.before_db):.1f} dB rms before, "
+            f"{self.unevenness(self.predicted_db):.1f} dB rms predicted"
             + ("" if self.prediction_is_exact else " (older file: reads too well)"),
         ]
+        if self.dips:
+            lines.append("dips left alone, from reflections: " + ", ".join(f"{d['hz']:.0f} Hz" for d in self.dips))
         return "\n".join(lines)
 
     def write(self, path: Path) -> Path:
@@ -204,7 +219,8 @@ class Correction:
     def meta(self) -> dict:
         return {"band": [float(self.band[0]), float(self.band[1])], "max_boost_db": self.max_boost_db,
              "max_cut_db": self.max_cut_db, "fraction": self.fraction, "target_db": self.target_db,
-             "source": self.source, "created": self.created, "label": self.label, "mic": self.mic}
+             "source": self.source, "created": self.created, "label": self.label, "mic": self.mic,
+             "target": self.target, "dips": self.dips}
 
     def arrays(self) -> dict:
         """What a capture or a correction file stores."""
@@ -212,6 +228,8 @@ class Correction:
                "corr_meta": json.dumps(self.meta())}
         if self.after_db is not None:
             out["corr_after_db"] = self.after_db
+        if self.shape_db is not None:
+            out["corr_shape_db"] = self.shape_db
         return out
 
     def save(self, folder: Path) -> Path:
@@ -235,7 +253,8 @@ class Correction:
             before_db=np.asarray(d["corr_before_db"], dtype=np.float64), band=tuple(m["band"]),
             max_boost_db=m["max_boost_db"], max_cut_db=m["max_cut_db"], fraction=m["fraction"],
             target_db=m["target_db"], source=m.get("source", ""), created=m.get("created", ""), path=path, label=m.get("label", ""),
-            after_db=after, mic=m.get("mic", ""),
+            after_db=after, mic=m.get("mic", ""), target=m.get("target", "flat"), dips=m.get("dips", []),
+            shape_db=np.asarray(d["corr_shape_db"], dtype=np.float64) if "corr_shape_db" in keys else None,
         )
 
     @staticmethod
@@ -283,8 +302,12 @@ def smoothed_response_db(f: np.ndarray, h: np.ndarray, fraction: int = 6, applie
 
 def design_correction(f: np.ndarray, h: np.ndarray, band: tuple[float, float] = (200.0, 8000.0),
                       max_boost_db: float = 12.0, max_cut_db: float = 24.0, fraction: int = 6,
-                      source: str = "", label: str = "", mic: str = "") -> Correction:
-    """Design the correction that flattens a measured response inside `band`.
+                      source: str = "", label: str = "", mic: str = "", target: Target = FLAT, dips=None) -> Correction:
+    """Design the correction that brings a measured response to `target` inside `band`.
+
+    `dips` are dips no correction can fill, as dips.find_dips gives them:
+    where the response sits in one, it is boosted no further than its
+    surroundings need.
 
     `h` is the response from the signal that was played to the recording, so
     it is the response of the chain itself whether or not the played signal
@@ -297,12 +320,24 @@ def design_correction(f: np.ndarray, h: np.ndarray, band: tuple[float, float] = 
     inb = (grid >= band[0]) & (grid <= band[1])
     if not np.any(inb):
         raise ValueError("the band holds no measured frequencies")
-    target = float(np.median(chain_db[inb]))
-    gain = np.clip(target - chain_db, -abs(max_cut_db), abs(max_boost_db)) * band_weight(grid, band)
+    shape = np.zeros_like(grid) if target.flat else target.shape(grid, band)
+    level = float(np.median((chain_db - shape)[inb]))
+    need = level - (chain_db - shape)
+    for d in dips or ():
+        # Never more than what is needed around the dip, and never turned into a cut.
+        here = d.region & (need > 0)
+        need[here] = np.minimum(need, np.maximum(level - (d.filled_db - shape), 0.0))[here]
+    # Outside the band the correction of the response fades out. The target's shape is held above it
+    # (held, not faded: the treble would step back up) and fades with the rest below it.
+    fade = band_weight(grid, band)
+    held = np.where(grid > band[1], shape, 0.0) * (1.0 - fade)
+    gain = np.clip(need, -abs(max_cut_db), abs(max_boost_db)) * fade + held
     c = Correction(
         f=grid, gain_db=gain, before_db=chain_db, band=(float(band[0]), float(band[1])),
         max_boost_db=float(abs(max_boost_db)), max_cut_db=float(abs(max_cut_db)), fraction=int(fraction),
-        target_db=target, source=source, created=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), label=label, mic=mic,
+        target_db=level, source=source, created=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), label=label, mic=mic,
+        shape_db=None if target.flat else shape, target=target.title,
+        dips=[{"hz": d.hz, "depth_db": d.depth_db, "why": d.why} for d in dips or ()],
     )
     c.after_db = predict_response_db(c, f, h)
     return c

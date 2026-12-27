@@ -13,18 +13,21 @@ Harmonic distortion         second and third harmonic and their total,
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
-from .correct import design_correction
+from .correct import design_correction, smoothed_response_db
+from .dips import of_sweep
 from .mic_cal import INFO_KEY, mic_title
 from .sweep import (
     DEFAULT_PILOT_DBFS, DEFAULT_PILOT_HZ, DEFAULT_SWEEP_DBFS, MAX_SWEEP_DBFS, SweepReport, SweepSpec, analyze_sweep,
     build_sweep_schedule, load_sweep_capture, regate, save_sweep_capture,
 )
+from .target import MAX_SLOPE, Target
 from .ui_common import BAD, CAPTURE_DIR, CH1, CH2, DIM, GOOD, RES, WARN, mic_readout, set_log_freq_ticks
 
 CORRECTION_DIR = CAPTURE_DIR.parent / "corrections"
@@ -118,6 +121,25 @@ class SweepPanel:
         row.addWidget(self.btn_design, 1)
         row.addWidget(self.sp_boost)
         cv.addLayout(row)
+        row = QtWidgets.QHBoxLayout()
+        self.sp_slope = QtWidgets.QDoubleSpinBox(minimum=-MAX_SLOPE, maximum=MAX_SLOPE, value=0.0, decimals=1, singleStep=0.1,
+                                                 suffix=" dB/oct")
+        self.sp_slope.setToolTip("What the correction aims for. 0 is flat. -1 makes each octave 1 dB quieter than the one\n"
+                                 "below it: less treble, more bass. Flat at the seat often sounds bright; -0.5 to -1 is usual.")
+        self.btn_curve = QtWidgets.QPushButton("Curve...")
+        self.btn_curve.setToolTip("Take the target's shape from a text file with a frequency and a level in dB on each line.\n"
+                                  "It is added to the slope. Press again to go back to the slope alone.")
+        row.addWidget(QtWidgets.QLabel("Target"))
+        row.addWidget(self.sp_slope, 1)
+        row.addWidget(self.btn_curve)
+        cv.addLayout(row)
+        self.curve: Target | None = None  # from a file
+        self.chk_dips = QtWidgets.QCheckBox("Leave reflection dips alone")
+        self.chk_dips.setChecked(True)
+        self.chk_dips.setToolTip("Dips that a reflection makes are not boosted: more level does not fill them, and it is\n"
+                                 "wrong everywhere else in the room. They are marked on the Response plot.\n"
+                                 "Point at a mark to read why.")
+        cv.addWidget(self.chk_dips)
         self.btn_average = QtWidgets.QPushButton("Average several sweeps...")
         self.btn_average.setToolTip("Design one correction from sweeps of the same speaker with the microphone at several\n"
                                     "positions, about five around the seat. Uses the Band and the largest boost set here.")
@@ -129,12 +151,30 @@ class SweepPanel:
                                   "correction and the right channel through another.")
         cv.addWidget(self.btn_batch)
         lay.addWidget(corr)
+
+        study = QtWidgets.QGroupBox("Study")
+        sv = QtWidgets.QVBoxLayout(study)
+        self.btn_compare = QtWidgets.QPushButton("Compare measurements...")
+        self.btn_compare.setToolTip("Lay sweeps, and curves from REW, over each other. Exports sweeps for REW.")
+        self.btn_decay = QtWidgets.QPushButton("Decay...")
+        self.btn_decay.setToolTip("How long each frequency rings in the room, and its reverberation time.")
+        self.btn_distortion = QtWidgets.QPushButton("Distortion test...")
+        self.btn_distortion.setToolTip("Measure what the speaker adds of its own at several levels, and test taking it out.")
+        for b in (self.btn_compare, self.btn_decay, self.btn_distortion):
+            sv.addWidget(b)
+        lay.addWidget(study)
         lay.addStretch(1)
 
         self.btn_run.clicked.connect(self.run_capture)
         self.btn_sim.clicked.connect(self.run_sim)
         self.btn_load.clicked.connect(self._load_dialog)
         self.btn_design.clicked.connect(self.design_from_sweep)
+        self.btn_compare.clicked.connect(lambda: self.win.open_study("compare"))
+        self.btn_decay.clicked.connect(lambda: self.win.open_study("decay"))
+        self.btn_distortion.clicked.connect(lambda: self.win.open_study("distortion"))
+        self.btn_curve.clicked.connect(self._curve_dialog)
+        self.sp_slope.valueChanged.connect(lambda _: self._draw_response())
+        self.chk_dips.toggled.connect(lambda _: self._draw_response())
         self.btn_average.clicked.connect(self._average_dialog)
         self.btn_view.clicked.connect(lambda: self.win.music.open_viewer())
         self.btn_batch.clicked.connect(lambda: self.win.music.open_batch())
@@ -179,6 +219,10 @@ class SweepPanel:
         self.c_room = self.p_h.plot(pen=pg.mkPen(CH2, width=1), connect="finite")
         self.c_gated = self.p_h.plot(pen=pg.mkPen(CH1, width=2), connect="finite")
         self.c_gain = self.p_h.plot(pen=pg.mkPen(WARN, width=2))
+        self.c_target = self.p_h.plot(pen=pg.mkPen("#ffffff", width=1, style=QtCore.Qt.DashLine))
+        self.dip_marks = pg.ScatterPlotItem(symbol="t", size=11, pen=pg.mkPen(None), brush=pg.mkBrush(RES), hoverable=True,
+                                            tip=lambda x, y, data: f"{10 ** x:.0f} Hz: {data}")
+        self.p_h.addItem(self.dip_marks)
         self.band_region = pg.LinearRegionItem([np.log10(200.0), np.log10(8000.0)], movable=False,
                                                brush=pg.mkBrush(255, 255, 255, 14), pen=pg.mkPen(None))
         self.band_region.setZValue(-10)
@@ -352,11 +396,35 @@ class SweepPanel:
         source = Path(rep.info.get("saved_to") or rep.info.get("loaded_from") or "").name
         about = dict(max_boost_db=self.sp_boost.value(), source=source, label=rep.info.get("channel", ""), mic=mic_title(rep.info))
         try:
-            c = design_correction(rep.f, rep.h_room, self._band(), **about)
+            band = self._band()
+            c = design_correction(rep.f, rep.h_room, band, target=self.target(),
+                                  dips=of_sweep(rep, band) if self.chk_dips.isChecked() else None, **about)
         except ValueError as err:
             self.win._status(f"Correction: {err}", BAD)
             return
         self._keep_correction(c)
+
+    def target(self) -> Target:
+        """What a correction designed here aims for."""
+        return replace(self.curve or Target(), slope=round(float(self.sp_slope.value()), 1))
+
+    def _curve_dialog(self):
+        if self.curve is not None:
+            self.set_curve(None)
+            return
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self.win, "Target curve", str(CAPTURE_DIR.parent), "Text (*.txt *.frd *.csv);;All files (*)")
+        if path:
+            self.set_curve(Path(path))
+
+    def set_curve(self, path: Path | None):
+        try:
+            self.curve = None if path is None else Target.from_file(path)
+        except ValueError as err:
+            self.win._status(f"Target: {err}", BAD)
+            return
+        self.btn_curve.setText("Curve..." if path is None else "No curve")
+        self.win._status(f"Target: {self.target().title}", GOOD)
+        self._draw_response()
 
     def _average_dialog(self):
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
@@ -368,12 +436,13 @@ class SweepPanel:
         from .average import average_captures
 
         try:
-            band = self._band()
+            band, target = self._band(), self.target()
         except ValueError as err:
             self.win._status(f"Average: {err}", BAD)
             return
-        boost = float(self.sp_boost.value())
-        self.win._start(lambda: average_captures(paths, band, self.win.worker.progress.emit, max_boost_db=boost),
+        boost, leave = float(self.sp_boost.value()), self.chk_dips.isChecked()
+        self.win._start(lambda: average_captures(paths, band, self.win.worker.progress.emit, max_boost_db=boost,
+                                                 target=target, leave_dips=leave),
                         f"Averaging {len(paths)} sweeps ...", self.on_average)
 
     def on_average(self, avg):
@@ -395,7 +464,8 @@ class SweepPanel:
         music.correction = c
         music.chk_apply.setChecked(True)
         music._correction_changed()
-        self.win._status(f"Correction designed\n{path.name}\nIt is now in hand in Music run mode", GOOD)
+        left = f"\n{len(c.dips)} dips left alone" if c.dips else ""
+        self.win._status(f"Correction designed\n{path.name}\nTarget: {c.target}{left}\nIt is now in hand in Music run mode", GOOD)
 
     # --------------------------------------------------------------- display
     def _set(self, key, text, color=None):
@@ -408,6 +478,10 @@ class SweepPanel:
                  f"<span style='color:{CH1}'>speaker alone</span>"]
         if with_gain:
             parts.append(f"<span style='color:{WARN}'>correction gain</span>")
+        if not self.target().flat:
+            parts.append("<span style='color:#ffffff'>target</span>")
+        if len(self.dip_marks.data):
+            parts.append(f"<span style='color:{RES}'>dips left alone</span>")
         self.p_h.setTitle(" &nbsp;".join(parts), size="9pt")
 
     def _gate_changed(self, value: float):
@@ -448,6 +522,14 @@ class SweepPanel:
             self.c_gain.setData(c.f[sel], c.gain_db[sel])
         else:
             self.c_gain.setData(np.zeros(0), np.zeros(0))
+        target = self.target()
+        inb = (rep.grid >= rep.band[0]) & (rep.grid <= rep.band[1])
+        shape = target.shape(rep.grid[inb], rep.band)
+        self.c_target.setData(*((np.zeros(0), np.zeros(0)) if target.flat else (rep.grid[inb], shape - np.mean(shape))))
+        dips = of_sweep(rep, rep.band) if self.chk_dips.isChecked() else []
+        g, db = smoothed_response_db(rep.f, rep.h_room)
+        self.dip_marks.setData([{"pos": (np.log10(d.hz), float(np.interp(d.hz, g, db)) - ref - 2.0), "data": f"left alone, {d.why}"}
+                                for d in dips])
         self._response_title(c is not None)
         self.band_region.setRegion([np.log10(rep.band[0]), np.log10(rep.band[1])])
         self.p_h.setXRange(np.log10(20.0), np.log10(20000.0), padding=0)

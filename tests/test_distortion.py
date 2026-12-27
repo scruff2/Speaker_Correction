@@ -2,10 +2,10 @@
 import numpy as np
 import pytest
 from scipy.io import wavfile
-from scipy.signal import fftconvolve
+from scipy.signal import butter, fftconvolve, sosfilt
 
 from speakercal.correct import design_correction, export_corrected_wav
-from speakercal.distortion import (DistortionModel, TestSpec, analyze, build_schedule, load_recording, run_distortion,
+from speakercal.distortion import (DistortionModel, TestSpec, analyze, build_schedule, list_models, load_recording, run_distortion, run_levels,
                                    save_recording)
 from speakercal.sim import panel_speaker, simulate_chain
 
@@ -183,3 +183,35 @@ def test_the_commands(tmp_path, capsys):
     assert cli.main([*args, "--volume", "3"]) == 2
     assert cli.main([*args, "--distortion", str(model), str(model), "--volume", "-6"]) == 0
     assert "panel movement" in capsys.readouterr().out
+
+
+def test_several_levels_quietest_first_and_no_louder_than_is_safe():
+    seen, said = [], []
+    specs = [TestSpec(level_dbfs=v, dur=6.0) for v in (-20.0, -32.0, -26.0)]
+    run = run_levels(player(panel, seen=seen), FS, specs, "Left", said.append)
+    assert [d.spec.level_dbfs for d in run.plain] == [-32.0, -26.0, -20.0] and not run.stopped
+    peaks = [np.max(np.abs(x)) for x in seen]
+    assert len(seen) == 4 and peaks[0] <= peaks[1] <= peaks[2]
+    h2 = [d.band(60, 100, 2) for d in run.plain]
+    assert 4.0 < h2[1] - h2[0] < 8.0 and 4.0 < h2[2] - h2[1] < 8.0  # a second harmonic rises dB for dB
+    assert run.result.corrected.band(60, 100, 2) < h2[2] - 12.0
+
+    # A panel that distorts far more: after the level where a harmonic reaches a third, nothing louder is played.
+    seen.clear()
+    low = butter(4, 400.0, "low", fs=FS, output="sos")  # the bass only: the timing pilot has to stay clean
+    bad = run_levels(player(lambda x: x + 16.0 * sosfilt(low, x) ** 2, seen=seen), FS, specs)
+    assert "nothing louder" in bad.stopped and len(bad.plain) == 2 and len(seen) <= 3
+    assert [d.spec.level_dbfs for d in bad.plain] == [-32.0, -26.0]
+    assert bad.result.corrected is None or bad.result.corrected.spec.level_dbfs == -26.0
+
+    # Nor one that would overload the microphone, nor any once it has been told to stop.
+    seen.clear()
+    loud = run_levels(player(panel, mic=lambda y: y * 0.6 / np.max(np.abs(y)), seen=seen), FS, specs, should_stop=lambda: len(seen) > 0)
+    assert "overloaded" in loud.stopped and len(seen) == 1 and loud.result is None
+
+
+def test_listing_leaves_out_models_that_explain_nothing(result, tmp_path):
+    result.model.save(tmp_path)
+    np.savez(tmp_path / "distortion_0.npz", a=1)
+    (m,) = list_models(tmp_path)
+    assert m.trusted and "Left" in m.title

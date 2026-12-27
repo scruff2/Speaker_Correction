@@ -22,9 +22,11 @@ from pathlib import Path
 
 import numpy as np
 
-from .correct import Correction, design_correction, flatness_db, predict_response_db, smoothed_response_db
+from .correct import Correction, design_correction, predict_response_db, smoothed_response_db
+from .dips import find_dips, judge, speaker_alone
 from .mic_cal import mic_title
 from .sweep import SweepReport, load_sweep_capture
+from .target import FLAT, Target
 
 SAME_SPOT_DB = 0.5  # spots that differ by less than this were probably one position
 
@@ -36,7 +38,7 @@ class Spot:
     h: np.ndarray  # response with the room, as measured
     db: np.ndarray  # smoothed, on the log grid, brought to the common level (mean 0 dB over the band)
     level_db: float  # the level that was taken off
-    before: float = float("nan")  # flatness in the band, dB rms
+    before: float = float("nan")  # unevenness in the band against the target, dB rms
     after: float = float("nan")  # the same with the averaged correction
     fair: float = float("nan")  # the same with a correction designed from the other spots
 
@@ -89,12 +91,20 @@ def check_alike(reports: list[SweepReport]) -> None:
            ". Shared mode goes through Equalizer APO and exclusive mode does not")
 
 
+def _dips(spots: list[Spot], gated: list, gate_ms: float, band, fraction: int) -> list:
+    """The dips of an average that belong to the room."""
+    grid, db = smoothed_response_db(spots[0].f, _mean_power(spots), fraction)
+    alone = 10.0 * np.log10(np.mean([10.0 ** (g / 10.0) for g in gated], axis=0))
+    return judge(find_dips(grid, db, band), grid, gated_db=alone, gate_ms=gate_ms, spots_db=[s.db for s in spots])
+
+
 def _mean_power(spots: list[Spot]) -> np.ndarray:
     return np.sqrt(np.mean([np.abs(s.h) ** 2 * 10.0 ** (-s.level_db / 10.0) for s in spots], axis=0))
 
 
 def average_reports(reports: list[SweepReport], names: list[str], band: tuple[float, float] = (200.0, 8000.0),
-                    max_boost_db: float = 6.0, max_cut_db: float = 24.0, fraction: int = 6, label: str = "") -> Average:
+                    max_boost_db: float = 6.0, max_cut_db: float = 24.0, fraction: int = 6, label: str = "",
+                    target: Target = FLAT, leave_dips: bool = False) -> Average:
     """Average the responses with the room, and design one correction from the result."""
     if len(reports) < 2:
         raise ValueError("averaging needs at least two sweeps")
@@ -111,16 +121,25 @@ def average_reports(reports: list[SweepReport], names: list[str], band: tuple[fl
         inb = (grid >= band[0]) & (grid <= band[1])
         level = float(np.mean(db[inb]))
         spots.append(Spot(name, f, h, db - level, level))
-    about = dict(band=band, max_boost_db=max_boost_db, max_cut_db=max_cut_db, fraction=fraction)
+    about = dict(band=band, max_boost_db=max_boost_db, max_cut_db=max_cut_db, fraction=fraction, target=target)
     h = _mean_power(spots)
+    direct = [speaker_alone(r) for r in reports] if leave_dips else []
+    gate = max((g for _, g in direct), default=np.inf)
+    alone = [db - s.level_db for (db, _), s in zip(direct, spots)]
+
+    def dips(keep):
+        return _dips([spots[k] for k in keep], [alone[k] for k in keep], gate, band, fraction) if leave_dips else None
+
+    every = range(len(spots))
     source = f"the average of {len(spots)} sweeps: " + ", ".join(s.name.removeprefix("sweep_") for s in spots)
     c = design_correction(f, h, source=source, label=label or reports[0].info.get("channel", ""),
-                          mic=mic_title(reports[0].info), **about)
+                          mic=mic_title(reports[0].info), dips=dips(every), **about)
     for k, s in enumerate(spots):
-        other = design_correction(f, _mean_power(spots[:k] + spots[k + 1:]), **about)
-        s.before = flatness_db(grid, s.db, band)
-        s.after = flatness_db(grid, predict_response_db(c, f, s.h), band)
-        s.fair = flatness_db(grid, predict_response_db(other, f, s.h), band)
+        rest = [i for i in every if i != k]
+        other = design_correction(f, _mean_power([spots[i] for i in rest]), dips=dips(rest), **about)
+        s.before = c.unevenness(s.db)
+        s.after = c.unevenness(predict_response_db(c, f, s.h))
+        s.fair = c.unevenness(predict_response_db(other, f, s.h))
     db = c.before_db
     spread = float(np.sqrt(np.mean([(s.db[inb] - db[inb] + np.mean(db[inb])) ** 2 for s in spots])))
     return Average(spots, f, h, grid, db, spread, c)
