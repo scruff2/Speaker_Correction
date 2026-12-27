@@ -144,7 +144,7 @@ class DistortionWindow(QtWidgets.QDialog, JobRunner):
         if out_dev is None or in_dev is None:
             self.say("Select an output and an input device on the front panel", BAD)
             return
-        if win.worker is not None and win.worker.isRunning():
+        if (win.worker is not None and win.worker.isRunning()) or win.study_running():
             self.say("A measurement is running: wait for it to finish", WARN)
             return
         play = hardware_player(out_dev, in_dev, FS, win.cb_chan.currentIndex(), win.chk_excl.isChecked(),

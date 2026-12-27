@@ -278,6 +278,7 @@ def sweep_mode(win, settle, full, panel):
     test.grab().save(str(OUT / "distortion.png"))
     test.close()
     lrs_corrections(win, settle)
+    live_response(win, settle)
     level_check(win, settle)
     guided_session(win, settle)
     win.set_mode(0)
@@ -311,6 +312,30 @@ def lrs_corrections(win, settle):
         settle()
         songs.grab().save(str(OUT / "correct_songs.png"))
         songs.close()
+
+
+def live_response(win, settle):
+    """The Live response window with three positions kept, in the simulated room."""
+    w = win.open_study("response")
+    w.start(simulated=True)
+    w.timer.stop()  # driven by hand, faster than it would go
+
+    def run(seconds):
+        for _ in range(int(10 * seconds)):
+            w._tick()
+
+    run(6)
+    for cm in (0, 30, 60):
+        w.sl_back.setValue(cm)
+        run(3)
+        w.keep()
+        run(5)
+    w.sl_back.setValue(20)
+    run(9)
+    cursors(w.graphs, 60.0, 120.0)
+    settle()
+    w.grab().save(str(OUT / "live_response.png"))
+    w.close()
 
 
 def level_check(win, settle):

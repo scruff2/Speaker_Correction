@@ -100,6 +100,11 @@ class ScopeWindow(QtWidgets.QMainWindow):
         self.act_level.setShortcut("Ctrl+K")
         self.act_level.setStatusTip("Play a steady noise and watch the microphone's level, to set the volume before a measurement")
         self.act_level.triggered.connect(self.open_level)
+        self.act_response = tools.addAction("Live &response...")
+        self.act_response.setShortcut("Ctrl+R")
+        self.act_response.setStatusTip("The frequency response redrawn while a speaker is moved, to find where it stands best")
+        self.act_response.triggered.connect(lambda: self.open_study("response"))
+        self.btn_response.clicked.connect(lambda: self.open_study("response"))
         self.act_guided = tools.addAction("&Guided session...")
         self.act_guided.setShortcut("Ctrl+G")
         self.act_guided.setStatusTip("The whole measurement of both speakers, step by step, with a before-and-after report")
@@ -134,6 +139,8 @@ class ScopeWindow(QtWidgets.QMainWindow):
                 from .compare_ui import CompareWindow as Window
             elif which == "decay":
                 from .decay_ui import DecayWindow as Window
+            elif which == "response":
+                from .live_response_ui import LiveResponseWindow as Window
             elif which == "guided":
                 from .guided_ui import GuidedWindow as Window
             else:
@@ -149,7 +156,12 @@ class ScopeWindow(QtWidgets.QMainWindow):
 
     def study_running(self) -> bool:
         """Whether one of those windows is measuring just now: the devices are then taken."""
-        return any(which in self.study and self.study[which].busy() for which in ("distortion", "guided"))
+        return any(which in self.study and self.study[which].busy() for which in ("distortion", "guided", "response"))
+
+    def closeEvent(self, event):
+        if "response" in self.study:
+            self.study["response"].close()  # it may be playing its noise
+        super().closeEvent(event)
 
     def open_live(self):
         """The switch for the correction installed in Equalizer APO. It is a window of its own, not owned
@@ -223,6 +235,10 @@ class ScopeWindow(QtWidgets.QMainWindow):
             "level would achieve.")
         self.btn_level.clicked.connect(self.open_level)
         f.addRow("", self.btn_level)
+        self.btn_response = QtWidgets.QPushButton("Live response...")
+        self.btn_response.setToolTip("The frequency response redrawn several times a second while a speaker is moved,\n"
+                                     "to find where the bass is most even before measuring.")
+        f.addRow("", self.btn_response)
         self.btn_guided = QtWidgets.QPushButton("Guided session...")
         self.btn_guided.setToolTip("The whole measurement of both speakers, one step at a time: clock check, distortion close to\n"
                                    "each speaker, five places at the seat, corrections, and a before-and-after report.")

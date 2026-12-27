@@ -492,7 +492,7 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
         s, key, win = self.session, self.key, self.win
         if self.busy():
             return
-        if win.worker is not None and win.worker.isRunning():
+        if (win.worker is not None and win.worker.isRunning()) or win.study_running():
             self.say("A measurement is running on the front panel: wait for it to finish", WARN)
             return
         now = self.equipment()

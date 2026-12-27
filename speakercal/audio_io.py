@@ -186,22 +186,22 @@ def _open_stream(cls, device: DeviceInfo, fs: int, channels: int, callback, pref
 
 
 class LiveLoop:
-    """Play one buffer over and over on one output channel while recording, until stopped.
+    """Play one buffer over and over on one output channel, or the same on several, while recording, until stopped.
 
-    For the level check. The recording starts at once; the sound starts only
+    For the level check and the live response. The recording starts at once; the sound starts only
     when `sound_on()` is called, and then comes up over `ramp_s`, so the room
     can be listened to first and a volume control is never met by a jump.
     What has been recorded since the last call is collected with `read()`.
     """
 
     def __init__(self, out_dev: DeviceInfo, in_dev: DeviceInfo, loop: np.ndarray, fs_out: int, fs_in: int,
-                 out_channel: int = 0, prefer_exclusive: bool = True, ramp_s: float = 1.0):
+                 out_channel: int | tuple = 0, prefer_exclusive: bool = True, ramp_s: float = 1.0):
         self.out_dev, self.in_dev = out_dev, in_dev
         self.fs_out, self.fs_in = int(fs_out), int(fs_in)
-        loop = np.asarray(loop, dtype=np.float32).reshape(-1)
-        n_ch = max(2, out_channel + 1) if out_dev.max_out >= 2 else 1
-        self._loop = np.zeros((len(loop), n_ch), dtype=np.float32)
-        self._loop[:, min(out_channel, n_ch - 1)] = loop
+        channels = (out_channel,) if isinstance(out_channel, int) else tuple(out_channel)
+        n_ch = max(2, max(channels) + 1) if out_dev.max_out >= 2 else 1
+        self._mono, self._n_ch = np.asarray(loop, dtype=np.float32).reshape(-1), n_ch
+        self.play_on(channels)
         self._pos, self._gain, self._target = 0, 0.0, 0.0
         self._step = 1.0 / max(1, int(ramp_s * fs_out))
         self._step_down = 1.0 / max(1, int(0.2 * fs_out))  # off is quicker than on
@@ -216,6 +216,13 @@ class LiveLoop:
             self._in.close()
             raise
         self._running = False
+
+    def play_on(self, channels: tuple) -> None:
+        """Send the sound to these channels from now on. A device with one channel plays it there."""
+        loop = np.zeros((len(self._mono), self._n_ch), dtype=np.float32)
+        for c in channels:
+            loop[:, min(c, self._n_ch - 1)] = self._mono
+        self._loop = loop  # in one step: the output callback runs on another thread
 
     def _on_input(self, indata, frames, t, status):
         if status and status.input_overflow:
