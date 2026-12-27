@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from .correct import log_grid
+from . import room_map
 from .guided import FAIL, N_SPOTS, NOTE, PASS, SIDES, WARN, Session, _floats
 
 MARKS = {PASS: "&#10003; pass", WARN: "! note this", FAIL: "&#10007; failed", NOTE: "&ndash;", "skipped": "skipped", "old": "out of date", "": "not done"}
@@ -17,14 +18,14 @@ CSS = """
 :root{color-scheme:light;--bg:#fff;--ink:#191919;--ink2:#666;--grid:#e6e6e6;--band:#f4f6f8;--s1:#257de0;--s2:#f47230;--thin:#b9bec4;--good:#0a7d1c;--warn:#8a5a00;--bad:#c22b2c}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#333;--band:#212427;--s1:#338ced;--s2:#e76624;--thin:#555b61;--good:#4cc25f;--warn:#fbb315;--bad:#ef6b6c}}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",sans-serif;margin:0 auto;max-width:900px;padding:28px 20px 60px}
-h1{font-size:26px;margin:0 0 4px}h2{font-size:20px;margin:40px 0 6px}h3{font-size:15px;margin:22px 0 2px}p{margin:6px 0 10px;max-width:70ch}
-.sub{color:var(--ink2)}table{border-collapse:collapse;margin:10px 0;font-size:14px}th,td{padding:5px 14px 5px 0;text-align:right;border-bottom:1px solid var(--grid);font-variant-numeric:tabular-nums}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:20px;margin:40px 0 6px}h3{font-size:15px;margin:22px 0 2px}p{margin:6px 0 10px;max-width:70ch;overflow-wrap:anywhere}
+.sub{color:var(--ink2)}table{border-collapse:collapse;margin:10px 0;font-size:14px}th,td{padding:5px 14px 5px 0;text-align:right;border-bottom:1px solid var(--grid);font-variant-numeric:tabular-nums}td.n{white-space:nowrap}
 th{color:var(--ink2);font-weight:500}th:first-child,td:first-child{text-align:left}td.w{text-align:left}
 .key{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--ink2);margin:4px 0}.key i{display:inline-block;width:20px;height:0;border-top:3px solid;vertical-align:middle;margin-right:6px}
 .chart{position:relative;overflow-x:auto}svg{display:block;width:100%;min-width:560px;height:auto}svg text{fill:var(--ink2);font-size:12px}
 .tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--grid);border-radius:6px;padding:6px 10px;font-size:13px;display:none;white-space:nowrap;box-shadow:0 2px 8px #0003}
 .tip b{font-variant-numeric:tabular-nums}.pass{color:var(--good)}.warn,.old{color:var(--warn)}.fail{color:var(--bad)}.note,.skipped{color:var(--ink2)}
-.sim{border:2px solid var(--warn);border-radius:8px;padding:8px 14px;margin:14px 0}ul{padding-left:20px}details{margin:6px 0 10px}summary{cursor:pointer;color:var(--ink2)}
+.sim{border:2px solid var(--warn);border-radius:8px;padding:8px 14px;margin:14px 0}.map{max-width:640px}ul{padding-left:20px}details{margin:6px 0 10px}summary{cursor:pointer;color:var(--ink2)}
 """
 
 JS = """
@@ -92,12 +93,17 @@ def _table(head, rows) -> str:
         return "&ndash;" if v is None else html.escape(v) if isinstance(v, str) else f"{v:.1f}"
 
     return ("<table><tr>" + "".join(f"<th>{html.escape(h)}</th>" for h in head) + "</tr>"
-            + "".join("<tr>" + "".join(f"<td>{cell(v)}</td>" for v in r) + "</tr>" for r in rows) + "</table>")
+            + "".join("<tr>" + "".join(f"<td{' class=n' if k and len(cell(v)) < 20 else ''}>{cell(v)}</td>" for k, v in enumerate(r)) + "</tr>" for r in rows) + "</table>")
 
 
 def _at(curve, hz) -> float | None:
     v = float(np.interp(np.log(hz), np.log(log_grid()), _floats(curve)))
     return v if np.isfinite(v) else None
+
+
+def page(title: str, parts: list[str]) -> str:
+    return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>{html.escape(title)}</title>"
+            f"<style>{CSS}</style></head><body>{''.join(parts)}<script>{JS}</script></body></html>")
 
 
 def summary_rows(s: Session) -> list[tuple]:
@@ -114,9 +120,9 @@ def summary_rows(s: Session) -> list[tuple]:
     return out
 
 
-def decay_at_seat(s: Session) -> tuple[np.ndarray, np.ndarray]:
-    """T20 by band, the median over the places and both speakers."""
-    got = [s.data(k)[side] for k in s.spots() for side in SIDES]
+def decay_at_seat(s: Session, places=None) -> tuple[np.ndarray, np.ndarray]:
+    """T20 by band, the median over the places (all of them if not given) and both speakers."""
+    got = [s.data(k)[side] for k in places or s.spots() for side in SIDES]
     if not got:
         return np.zeros(0), np.zeros(0)
     t = np.array([_floats(g["t20"]) for g in got])
@@ -177,6 +183,17 @@ def build(s: Session) -> str:
         if d["rows"]:
             out.append(f"<details><summary>{side} speaker, all figures</summary>" + _table((f"dB relative to the tones, {loud:.0f} dBFS", "before", "after"), d["rows"]) + "</details>")
 
+    w = s.data("walls")
+    if w.get("surfaces"):
+        out.append("<h2>Where the reflections come from</h2><p>Worked out from when each reflection arrives at the places around the seat. Levels are against the "
+                   "direct sound. A solid wall is one that both speakers put at the same distance; a dashed one with a question mark is not confirmed. "
+                   "Green marks where a panel 60 cm wide would meet the reflection.</p>")
+        out.append(f"<div class='map'>{room_map.draw(w, room_map.PAGE)}</div>")
+        rows = [(v["name"][0].upper() + v["name"][1:] + ("" if v["agreed"] else " (not confirmed)"), f"{v['distance']:.2f}", side, f"{r['level_db']:.0f}", f"{r['delay_ms']:.1f}",
+                 room_map.where(v, side, w["room"])) for v in w["surfaces"] for side, r in v["sides"].items()]
+        out.append(_table(("Surface", "m from the seat", "speaker", "dB", "ms late", "middle of the panel"), rows))
+        out.append("<p class='sub'>Check the distances with a tape: where one is right, so is the reflection. A thin panel acts on the middle and treble only, not on the bass.</p>")
+
     f, t = decay_at_seat(s)
     if np.any(np.isfinite(t)):
         mid = t[(f >= 200) & (f <= 4000)]
@@ -200,8 +217,7 @@ def build(s: Session) -> str:
     sw = st.sweep
     out.append(f"<p class='sub'>Sweeps: {sw.dur:.0f} s at {sw.level_dbfs:.0f} dBFS, largest boost {st.max_boost_db:.0f} dB. "
                f"Settings and results are in {html.escape(str(s.file))}.</p>")
-    return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Speakers, before and after</title>"
-            f"<style>{CSS}</style></head><body>{''.join(out)}<script>{JS}</script></body></html>")
+    return page("Speakers, before and after", out)
 
 
 def write(s: Session) -> Path:

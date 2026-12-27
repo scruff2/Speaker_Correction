@@ -179,7 +179,7 @@ def test_stopping_by_hand(session):
 def test_the_report(session):
     text = report.write(session).read_text(encoding="utf-8")
     v = session.data("verify")["Left"]
-    assert "<b>Simulated.</b>" in text and f"<td>{v['before']:.1f}</td><td>{v['after']:.1f}</td>" in text
+    assert "<b>Simulated.</b>" in text and f"<td class=n>{v['before']:.1f}</td><td class=n>{v['after']:.1f}</td>" in text
     assert "distortion at -26 dBFS" in text and "Every step" in text and "3 of 5 places" in text
     assert text.count("<svg") == 2 * 2 + 2 + 1 and "nan" not in text.lower().replace("nance", "")
     assert "http" not in text  # nothing is fetched from anywhere

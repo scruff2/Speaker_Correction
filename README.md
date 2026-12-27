@@ -31,6 +31,9 @@ the recording with what was played.
   third octaves, for one sweep or two (before and after panels).
 - **Guided session.** Leads through the whole measurement of a pair of speakers, checks
   each step, and writes a before-and-after report. Tested in simulation only so far.
+- **Reflections.** Works out from the guided session's sweeps which walls reflect most
+  and where on them a panel would act, and compares two sessions to tell whether the
+  panels helped. Tested in simulation only so far.
 - **Loudness in dB SPL**, with a UMIK-1 and its calibration file.
 
 The full description is in **`speakercal User Manual.html`** (open it in a browser).

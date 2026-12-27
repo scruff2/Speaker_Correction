@@ -3,19 +3,23 @@ from __future__ import annotations
 
 import html
 import tempfile
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import guided, mic_volume
+from PySide6.QtSvgWidgets import QSvgWidget
+
+from . import guided, mic_volume, panels, room_map
 from .correct import log_grid
 from .guided import FAIL, NOTE, PASS, SIDES, SPOTS, VERIFY_AT, WARN as WARNED, Session, Settings
 from .mic_cal import find_calibrations
 from .ui_common import BAD, CAPTURE_DIR, CH1, CH2, DIM, GOOD, GRID_FG, WARN, JobRunner, freq_plot
 
 ROOT = CAPTURE_DIR.parent
+SIM_PANELS, SIM_PLACING_CM = 0.4, 1.5  # what simulated panels leave of the reflections; how exactly a simulated microphone is placed
 LOOK = {PASS: ("✓", GOOD), WARNED: ("!", WARN), FAIL: ("✗", BAD), NOTE: ("·", GRID_FG), "skipped": ("–", DIM), "old": ("↻", WARN), "": ("○", DIM)}
 SIDE_COLOUR = {"Left": CH1, "Right": CH2}
 
@@ -46,7 +50,7 @@ class SeatMap(QtWidgets.QWidget):
         p.drawRoundedRect(0, 0, w - 1, h - 1, 6, 6)
         p.setPen(QtGui.QColor(GRID_FG))
         p.drawText(QtCore.QRectF(0, 4, w, 16), QtCore.Qt.AlignCenter, "↑ to the speakers")
-        p.drawText(QtCore.QRectF(0, h - 20, w, 16), QtCore.Qt.AlignCenter, "10 cm")
+        p.drawText(QtCore.QRectF(0, h - 20, w, 16), QtCore.Qt.AlignCenter, "10 cm   (↑ ↓ height, cm)")
         p.drawLine(QtCore.QPointF(cx - 5 * k, h - 22), QtCore.QPointF(cx + 5 * k, h - 22))
         p.setPen(QtGui.QPen(QtGui.QColor("#3a4550"), 1, QtCore.Qt.DashLine))
         p.setBrush(QtCore.Qt.NoBrush)
@@ -61,6 +65,9 @@ class SeatMap(QtWidgets.QWidget):
             p.setPen(QtGui.QColor("#0f1317" if here else GOOD if was else GRID_FG))
             c = at(place)
             p.drawText(QtCore.QRectF(c.x() - 10, c.y() - 10, 20, 20), QtCore.Qt.AlignCenter, str(i + 1) if i < len(SPOTS) else "V")
+            if place[2]:  # its height against the first place
+                p.setPen(QtGui.QColor(GRID_FG))
+                p.drawText(QtCore.QRectF(c.x() - 30, c.y() + 9, 60, 15), QtCore.Qt.AlignCenter, f"{'↑' if place[2] > 0 else '↓'} {abs(place[2])}")
         p.end()
 
 
@@ -78,7 +85,7 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
 
         left = QtWidgets.QVBoxLayout()
         self.list = QtWidgets.QListWidget()
-        self.list.setStyleSheet("QListWidget { font-size: 14px; } QListWidget::item { padding: 6px; } "
+        self.list.setStyleSheet("QListWidget { font-size: 14px; } QListWidget::item { padding: 3px 6px; } "
                                 "QListWidget::item:selected { background: #2c3742; }")
         self.list.currentRowChanged.connect(self._chosen)
         left.addWidget(self.list, 1)
@@ -91,7 +98,9 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
         self.btn_open = QtWidgets.QPushButton("Open an earlier session ...")
         self.btn_sim = QtWidgets.QPushButton("Try it simulated  (no sound)")
         self.btn_sim.setToolTip("A session with simulated speakers in a simulated room, to see how it goes.\nWhat it makes is kept apart from the real corrections.")
-        for b in (self.btn_new, self.btn_open, self.btn_sim):
+        self.btn_compare = QtWidgets.QPushButton("Compare with another ...")
+        self.btn_compare.setToolTip("What changed in the room between this session and another, for example before and after panels,\nand whether the change is more than chance.")
+        for b in (self.btn_new, self.btn_open, self.btn_compare, self.btn_sim):
             b.setAutoDefault(False)
             left.addWidget(b)
         side = QtWidgets.QWidget()
@@ -131,6 +140,26 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
         row.addWidget(self.btn_level)
         row.addStretch(1)
         words.addWidget(self.loud_row)
+        self.room_box = QtWidgets.QWidget()
+        grid = QtWidgets.QGridLayout(self.room_box)
+        grid.setContentsMargins(0, 4, 0, 0)
+        self.sp_room = {}
+        for i, (key, title, lo, hi, tip) in enumerate((
+                ("forward", "Seat to the speakers", 50, 1000, "Straight forward from the middle of your head (the microphone's first place) to the line through both speakers"),
+                ("left", "Middle line to the left speaker", 0, 600, "From the line straight ahead of the seat to the middle of the left speaker"),
+                ("right", "Middle line to the right speaker", 0, 600, "From the line straight ahead of the seat to the middle of the right speaker"),
+                ("ear", "Floor to ear height", 30, 250, "How high the microphone's first place is above the floor"),
+                ("low", "Floor to the speaker's lower end", 0, 250, "Of the part that makes the sound"),
+                ("high", "Floor to the speaker's upper end", 1, 300, "Of the part that makes the sound. Over 50 cm from end to end counts as a tall speaker"))):
+            lab, box = QtWidgets.QLabel(title), QtWidgets.QDoubleSpinBox(minimum=lo, maximum=hi, decimals=0, suffix=" cm")
+            lab.setToolTip(tip)
+            box.setToolTip(tip)
+            box.valueChanged.connect(self._room_chosen)
+            grid.addWidget(lab, i % 3, 2 * (i // 3))
+            grid.addWidget(box, i % 3, 2 * (i // 3) + 1)
+            self.sp_room[key] = box
+        grid.setColumnStretch(4, 1)
+        words.addWidget(self.room_box)
         words.addStretch(1)
         top.addLayout(words, 1)
         self.map = SeatMap()
@@ -165,6 +194,9 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
         right.addWidget(self.lbl_found)
         self.plot = freq_plot("level (dB)")
         right.addWidget(self.plot, 1)
+        self.room = QSvgWidget()
+        self.room.renderer().setAspectRatioMode(QtCore.Qt.KeepAspectRatio)
+        right.addWidget(self.room, 2)
         self.lbl_key = QtWidgets.QLabel("")
         self.lbl_key.setTextFormat(QtCore.Qt.RichText)
         right.addWidget(self.lbl_key)
@@ -177,6 +209,7 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
         self.btn_skip.clicked.connect(self._skip)
         self.btn_next.clicked.connect(self._next)
         self.btn_report.clicked.connect(self.make_report)
+        self.btn_compare.clicked.connect(self._compare_dialog)
         self.btn_new.clicked.connect(lambda: self.begin())
         self.btn_sim.clicked.connect(lambda: self.begin(simulated=True))
         self.btn_open.clicked.connect(self._open_dialog)
@@ -202,7 +235,8 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
                         float(self.sp_raise.value()))
 
     def begin(self, simulated: bool = False):
-        """A new session. It is written to disk when its first step is done."""
+        """A new session. It is written to disk when its first step is done. Once a simulated session has been measured
+        at the seat, the next one has absorbing panels in it, so that there is something to compare."""
         if self.busy():
             return
         try:
@@ -212,13 +246,60 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
             return
         if simulated and self._temp is None:
             self._temp = tempfile.TemporaryDirectory(prefix="speakercal_", ignore_cleanup_errors=True)  # goes when the app closes
-        self.open_session(Session.new(Path(self._temp.name) if simulated else ROOT, s, simulated))
+        new = Session.new(Path(self._temp.name) if simulated else ROOT, s, simulated)
+        if simulated:
+            new.equipment = {"simulated": True, "panels": SIM_PANELS if self._others(new) else 1.0}
+        self.open_session(new)
+
+    def _others(self, s: Session) -> list[Session]:
+        """The sessions `s` could be compared with, newest first."""
+        out = []
+        for p in guided.list_sessions(s.folder.parent.parent, s.simulated):
+            try:
+                o = Session.load(p)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if o.folder != s.folder and len(o.spots()) >= panels.LEAST_PLACES:
+                out.append(o)
+        return out
+
+    def _compare_dialog(self):
+        if self.busy():
+            return
+        others = self._others(self.session)
+        if not others:
+            self.say("There is no other session with sweeps from the seat to compare this one with.", DIM)
+            return
+        names = [f"{k + 1}.   {o.created}   {len(o.spots())} places" for k, o in enumerate(others)]
+        name, ok = QtWidgets.QInputDialog.getItem(self, "Compare the room", "Compare this session with", names, 0, False)
+        if ok:
+            self.compare_with(others[names.index(name)])
+
+    def compare_with(self, other: Session, show: bool = True):
+        """Writes the comparison of the two, the earlier one as before, and opens it."""
+        a, b = panels.order(self.session, other)
+        if why := panels.why_not(a, b):
+            self.say(why, WARN)
+            return None
+        try:
+            path = panels.write(a, b)
+        except (OSError, ValueError) as err:
+            self.say(f"The comparison could not be written: {err}", BAD)
+            return None
+        self.say(f"{panels.in_words(panels.compare(a, b))[0]} All of it: {path}", GOOD)
+        if show:
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(path)))
+        return path
 
     def open_session(self, s: Session):
         self.session = s
         for box, value in ((self.sp_loud, s.settings.loudest_dbfs), (self.sp_raise, s.settings.raise_db)):
             box.blockSignals(True)
             box.setValue(value)
+            box.blockSignals(False)
+        for key, box in self.sp_room.items():
+            box.blockSignals(True)
+            box.setValue(getattr(s.room, key))
             box.blockSignals(False)
         left = [x.key for x in s.steps if s.status(x.key) in ("", FAIL, "old")]
         self.key = left[0] if left else s.steps[-1].key
@@ -250,6 +331,16 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
             s.settings.loudest_dbfs, s.settings.raise_db = float(self.sp_loud.value()), float(self.sp_raise.value())
             s.steps = guided.steps(s.settings)
 
+    def _room_chosen(self, _value: float):
+        s = self.session
+        if s is None:
+            return
+        s.room = replace(s.room, **{k: float(b.value()) for k, b in self.sp_room.items()})
+        if "walls" in s.results and s.results["walls"]["data"].get("room") != asdict(s.room):
+            s.results["walls"]["old"] = True
+            self.refresh()
+        self.say("")
+
     # ---------------------------------------------------------------- display
     def _chosen(self, row: int):
         if row >= 0 and self.session is not None:
@@ -269,7 +360,7 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
             self.list.addItem(it)
         self.list.setCurrentRow([x.key for x in s.steps].index(self.key))
         self.list.blockSignals(False)
-        about = "Simulated session: no sound" if s.simulated else f"Session of {s.created}"
+        about = ("Simulated session, panels on the walls: no sound" if s.equipment.get("panels", 1.0) < 1.0 else "Simulated session: no sound") if s.simulated else f"Session of {s.created}"
         self.lbl_session.setText(f"{about}\nBand {s.settings.band[0]:.0f} to {s.settings.band[1]:.0f} Hz, sweeps at "
                                  f"{s.settings.sweep.level_dbfs:.0f} dBFS, boost up to {s.settings.max_boost_db:.0f} dB")
         self.lbl_session.setStyleSheet(f"color: {WARN if s.simulated else DIM};")
@@ -282,19 +373,22 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
         self.lbl_do.setText(step.do)
         self.lbl_sound.setText("No sound." if not step.sound else ("Simulated, no sound. Really: " if s.simulated else "You will hear: ") + step.sound)
         self.loud_row.setVisible(self.key == "setup")
+        self.room_box.setVisible(self.key == "walls")
+        self.room_box.setEnabled(idle)
         for box in (self.sp_loud, self.sp_raise):
             box.setEnabled(idle and not any(s.usable(f"close_{side.lower()}") for side in SIDES))
         place = int(self.key[5:]) - 1 if self.key.startswith("spot_") else len(SPOTS) if self.key == "verify" else 0 if self.key == "clock" else None
         self.map.setVisible(place is not None)
         self.map.show_place(place, [int(k[5:]) - 1 for k in s.spots()])
         again = status in (PASS, WARNED, FAIL, "old")
-        verb = {"setup": "Check the equipment", "correct": "Make the corrections"}.get(self.key, "Start")
+        verb = {"setup": "Check the equipment", "correct": "Make the corrections", "walls": "Find the reflections"}.get(self.key, "Start")
         self.btn_run.setText((("Do it again" if verb == "Start" else f"{verb} again") if again else verb) + ("  (plays sound)" if step.sound and not s.simulated else ""))
         why = s.why_not(self.key)
         for b in (self.btn_new, self.btn_open, self.btn_sim):
             b.setEnabled(idle)
+        self.btn_compare.setEnabled(idle and len(s.spots()) >= panels.LEAST_PLACES)
         self.btn_run.setEnabled(idle and not why)
-        self.btn_skip.setEnabled(idle and status == "" and self.key not in ("setup", "correct", "verify"))
+        self.btn_skip.setEnabled(idle and status == "" and self.key not in ("setup", "correct", "verify", "walls"))
         self.btn_next.setEnabled(idle and self.key != s.steps[-1].key)
         self.btn_report.setEnabled(idle and any(s.usable(k) for k in ("close_left", "close_right", "spot_1", "correct", "verify")))
         lines = [f"<span style='color:{LOOK[k][1]}'><b>{LOOK[k][0]}</b>&nbsp; {html.escape(text)}</span>" for k, text in result.get("lines", [])]
@@ -338,7 +432,16 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
                     add(log_grid(), d[side][second], SIDE_COLOUR[side], f"{side}, {names[1]} (dashed)", 1, True)
         self.plot.setVisible(bool(curves))
         self.lbl_key.setVisible(bool(curves))
-        self.filler.setVisible(not curves)
+        surfaces = bool(d.get("surfaces"))
+        self.room.setVisible(surfaces)
+        if surfaces:
+            self.room.load(QtCore.QByteArray(room_map.draw(d, room_map.SCREEN).encode("utf-8")))
+            self.room.renderer().setAspectRatioMode(QtCore.Qt.KeepAspectRatio)
+            key = [f"<span style='color:{SIDE_COLOUR[v]}'>{v} speaker</span>" for v in SIDES] + [
+                f"<span style='color:{GOOD}'>where a panel 60 cm wide would act</span>", f"<span style='color:{GRID_FG}'>dashed, ?: not confirmed</span>"]
+            self.lbl_key.setText(" &nbsp; ".join(key))
+            self.lbl_key.setVisible(True)
+        self.filler.setVisible(not curves and not surfaces)
         if curves:
             p.setLabel("left", what)
             p.setYRange(*y, padding=0)
@@ -350,7 +453,7 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
         """What is connected and how it is set, as check_setup wants it."""
         win = self.win
         if self.session.simulated:
-            return {"simulated": True}
+            return {"simulated": True, "panels": self.session.equipment.get("panels", 1.0)}
         out, inp = win.cb_out.currentData(), win.cb_in.currentData()
         volume = mic_volume.read_or_none(inp.name) if inp is not None else None
         scale = win.spl_scale()
@@ -370,7 +473,8 @@ class GuidedWindow(QtWidgets.QDialog, JobRunner):
     def _rig(self):
         win = self.win
         if self.session.simulated:
-            return guided.SimRig()
+            s = self.session
+            return guided.SimRig(s.equipment.get("panels", 1.0), SIM_PLACING_CM, int(s.folder.name.replace("_", "")))
         infos = {a: self._mic_info(a) for a in (0, 90)}  # read here: the job runs on another thread
         return guided.Rig(win.cb_out.currentData(), win.cb_in.currentData(), win.chk_excl.isChecked(), infos.__getitem__)
 

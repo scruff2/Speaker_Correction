@@ -1,8 +1,9 @@
 """Render the screenshots used by the user manual into docs/images.
 
-    python tools/make_manual_images.py [--sweep] [fifine_capture.npz] [builtin_capture.npz]
+    python tools/make_manual_images.py [--sweep | --guided] [fifine_capture.npz] [builtin_capture.npz]
 
-With --sweep, only the pictures of Sweep mode and the windows opened from it are drawn.
+With --sweep, only the pictures of Sweep mode and the windows opened from it are drawn; with --guided, only those of the
+guided session.
 
 Run it again whenever the front panel changes, then run build_manual.py.
 """
@@ -25,7 +26,7 @@ OUT = ROOT / "docs" / "images"
 
 
 def main() -> int:
-    given = [a for a in sys.argv[1:] if a != "--sweep"]
+    given = [a for a in sys.argv[1:] if not a.startswith("--")]
     fifine = Path(given[0]) if given else ROOT / "captures" / "sync_20261219_104024.npz"
     builtin = Path(given[1]) if len(given) > 1 else ROOT / "captures" / "sync_20261219_104158.npz"
     OUT.mkdir(parents=True, exist_ok=True)
@@ -70,6 +71,10 @@ def main() -> int:
         win._on_report(rep)
         win.p_wave.enableAutoRange()
 
+    if "--guided" in sys.argv:
+        guided_session(win, settle)
+        win.close()
+        return 0
     if "--sweep" not in sys.argv:
         clock_and_music(win, fifine, builtin, settle, show, full, widget, panel, plot)
     sweep_mode(win, settle, full, panel)
@@ -315,6 +320,12 @@ def guided_session(win, settle):
         w.refresh()
         settle()
         w.grab().save(str(OUT / "guided.png"))
+        for key in ("spot_4", "spot_5", "walls"):
+            s.record(key, guided.run_step(s, guided.SimRig(), key))
+        w.key = "walls"
+        w.refresh()
+        settle()
+        w.grab().save(str(OUT / "guided_reflections.png"))
         w.close()
     guided_ui.ROOT = real
 

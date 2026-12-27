@@ -6,6 +6,7 @@
     spot_1..5  at each place around the seat, a sweep from the left speaker and one from the right
     correct    the sweeps averaged into one correction for each speaker. No sound
     verify     both speakers plain and corrected, one after the other, with the microphone at a new place
+    walls      which surfaces reflect most, worked out from the sweeps at the five places. No sound
 
 The microphone moves once a step, never within one. A step gives an Outcome:
 lines that say what was found, each passed, warned about or failed, and the
@@ -18,7 +19,7 @@ room with two panel speakers, for trying the session and for testing it.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -28,10 +29,11 @@ from .average import SAME_SPOT_DB, average_captures
 from .correct import Correction, log_grid, minimum_phase_fir, smoothed_response_db
 from .decay import of_sweep as decay_of_sweep
 from .distortion import BANDS, MAX_SWEEP_DBFS, DistortionModel, TestSpec, hardware_player, run_levels, save_recording
+from .reflections import LEAST_PLACES, Speaker, early_level, find, merge
 from .session import analyze, save_capture, schedule_params
 from .signals import MarkerSpec, Schedule, build_sync_schedule, db_to_lin
 from .spl import SplScale
-from .sweep import SweepSpec, _build, analyze_sweep, build_sweep_schedule, save_sweep_capture
+from .sweep import SweepSpec, _build, analyze_sweep, build_sweep_schedule, load_sweep_capture, save_sweep_capture
 from .target import FLAT, Target
 
 FS = 48000
@@ -44,13 +46,34 @@ GOOD_SNR_DB, LOW_SNR_DB = 40.0, 25.0  # direct sound over noise, as in Sweep mod
 PASS, WARN, FAIL, NOTE = "pass", "warn", "fail", "note"
 RANK = {NOTE: 0, PASS: 0, WARN: 1, FAIL: 2}
 
-# Where the microphone goes, in cm from the middle of the listener's head: right, forward, up.
+# Where the microphone goes, in cm from the middle of the listener's head: right, forward, up. The
+# heights differ so that a reflection's direction can be told in all three dimensions: with all five
+# within 10 cm of one height, the walls were found a third as often in simulated rooms.
 SPOTS = (((0, 0, 0), "at the seat, where the middle of your head is when you listen"),
-         ((-30, 0, 0), "30 cm to the left of the first place"),
-         ((30, 0, 0), "30 cm to the right of the first place"),
-         ((-15, 35, 10), "35 cm in front of the first place, a little to the left and 10 cm higher"),
-         ((15, -20, -10), "20 cm behind the first place, a little to the right and 10 cm lower"))
+         ((-30, 0, -15), "30 cm to the left of the first place and 15 cm lower"),
+         ((30, 0, -15), "30 cm to the right of the first place and 15 cm lower"),
+         ((0, 35, 15), "35 cm in front of the first place and 15 cm higher"),
+         ((0, -20, 15), "20 cm behind the first place and 15 cm higher"))
 VERIFY_AT = (15, 15, 5)
+
+
+@dataclass
+class Room:
+    """What only a tape measure can tell, in cm. Left and right are from the middle line of the seat."""
+
+    forward: float = 260.0  # from the middle of the head to the line through the speakers
+    left: float = 120.0  # from the middle line to the middle of the left speaker
+    right: float = 120.0
+    low: float = 5.0  # the speakers' lower and upper ends above the floor. An LRS+ is about 122 cm tall
+    high: float = 127.0
+    ear: float = 105.0  # the first place above the floor
+
+    def speaker(self, side: str) -> Speaker:
+        return Speaker((-self.left if side == "Left" else self.right) / 100.0, self.forward / 100.0,
+                       (self.low - self.ear) / 100.0, (self.high - self.ear) / 100.0)
+
+
+SIM_ROOM = Room(260.0, 120.0, 120.0, 95.0, 115.0, 105.0)
 
 
 @dataclass(frozen=True)
@@ -126,6 +149,8 @@ def steps(s: Settings) -> list[Step]:
         Step("verify", "Before and after", "Put the microphone near the seat at a place you have not used, for example 15 cm to the right "
              "of the first and 15 cm forward, pointing at the ceiling. Then move away from it.",
              f"Four sweeps at {level}: left plain, left corrected, right plain, right corrected. About {4 * sweep_s:.0f} s.", 90),
+        Step("walls", "Reflections", "Which walls reflect most, and where on them a panel would act. Nothing is played: this uses the sweeps "
+             "from the seat. Measure these with a tape, to 2 or 3 cm:"),
     ]
     return out
 
@@ -161,11 +186,13 @@ class Session:
     """One session: its settings, what it was measured with, and every step's outcome. All of it in `folder`."""
 
     def __init__(self, folder: Path, settings: Settings, simulated: bool = False, created: str = "", equipment: dict | None = None,
-                 results: dict | None = None):
+                 results: dict | None = None, room: Room | None = None, places: list | None = None):
         self.folder, self.settings, self.simulated = Path(folder), settings, simulated
         self.created = created or datetime.now().strftime("%Y-%m-%d %H:%M")
         self.equipment = equipment or {}
         self.results = results or {}
+        self.room = room or (replace(SIM_ROOM) if simulated else Room())
+        self.places = [tuple(p) for p in places] if places else [p for p, _ in SPOTS]  # as they were when it was measured
         # A simulated session keeps its recordings and corrections to itself.
         root = self.folder.parent.parent
         self.captures = self.folder if simulated else root / "captures"
@@ -180,7 +207,7 @@ class Session:
     def save(self) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         text = json.dumps({"created": self.created, "simulated": self.simulated, "settings": self.settings.to_dict(),
-                           "equipment": self.equipment, "results": self.results}, indent=1)
+                           "room": asdict(self.room), "places": self.places, "equipment": self.equipment, "results": self.results}, indent=1)
         new = self.file.with_suffix(".new")
         new.write_text(text, encoding="utf-8")
         new.replace(self.file)  # an interrupted write leaves the old file
@@ -188,7 +215,8 @@ class Session:
     @staticmethod
     def load(folder: Path) -> "Session":
         d = json.loads((Path(folder) / "session.json").read_text(encoding="utf-8"))
-        return Session(folder, Settings.from_dict(d["settings"]), d["simulated"], d["created"], d["equipment"], d["results"])
+        return Session(folder, Settings.from_dict(d["settings"]), d["simulated"], d["created"], d["equipment"], d["results"],
+                       Room(**d["room"]), d["places"])
 
     @staticmethod
     def new(root: Path, settings: Settings, simulated: bool = False) -> "Session":
@@ -223,7 +251,7 @@ class Session:
                 self.save()
 
     def _age(self, key: str) -> None:
-        rests_on_it = ("correct", "verify") if key.startswith("spot_") else ("verify",) if key == "correct" else ()
+        rests_on_it = ("correct", "verify", "walls") if key.startswith("spot_") else ("verify",) if key == "correct" else ()
         for other in rests_on_it:
             if other in self.results:
                 self.results[other]["old"] = True
@@ -236,18 +264,20 @@ class Session:
             return "At least two places at the seat have to be measured first."
         if key == "verify" and not self.usable("correct"):
             return "Make the corrections first."
+        if key == "walls" and len(self.spots()) < LEAST_PLACES:
+            return f"At least {LEAST_PLACES} places at the seat have to be measured first."
         return ""
 
     def data(self, key: str) -> dict:
         return self.results.get(key, {}).get("data", {}) if self.usable(key) else {}
 
 
-def list_sessions(root: Path) -> list[Path]:
-    """Folders of the real sessions, newest first."""
+def list_sessions(root: Path, simulated: bool = False) -> list[Path]:
+    """Folders of the real sessions, or of the simulated ones, newest first."""
     out = []
     for p in sorted((Path(root) / "sessions").glob("*/session.json"), reverse=True):
         try:
-            if not json.loads(p.read_text(encoding="utf-8"))["simulated"]:
+            if json.loads(p.read_text(encoding="utf-8"))["simulated"] == simulated:
                 out.append(p.parent)
         except (OSError, ValueError, KeyError):
             continue
@@ -267,7 +297,7 @@ class Rig:
         return hardware_player(self.out_dev, self.in_dev, FS, SIDES.index(side), self.exclusive, self.mic_info(angle))
 
 
-def simulated_room(side: str, place) -> np.ndarray:
+def simulated_room(side: str, place, panels: float = 1.0) -> np.ndarray:
     """Impulse response from a speaker to a place at the seat: the speaker's own unevenness, reflections, and a tail."""
     g, x = log_grid(), 0.0
     s = 1.0 if side == "Left" else -1.0
@@ -281,22 +311,36 @@ def simulated_room(side: str, place) -> np.ndarray:
         return float(np.linalg.norm(np.asarray(source, dtype=np.float64) - at))
 
     direct = path((-1.2 * s, 2.6, 0.0))
-    for source, gain in (((-1.2 * s, 2.6, 0.0), 1.0), ((-1.2 * s, 2.6, -2.1), 0.35), ((-4.4 * s, 2.6, 0.0), 0.3), ((-1.2 * s, -5.0, 0.0), 0.25)):
+    # Itself, then its mirror images in the floor, the near side wall, the far one, the wall behind it, the one behind the seat and the ceiling.
+    images = (((-1.2 * s, 2.6, 0.0), 1.0), ((-1.2 * s, 2.6, -2.1), 0.35), ((-4.4 * s, 2.6, 0.0), 0.3), ((6.8 * s, 2.6, 0.0), 0.3),
+              ((-1.2 * s, 4.4, 0.0), 0.3), ((-1.2 * s, -5.0, 0.0), 0.3), ((-1.2 * s, 2.6, 2.8), 0.3))
+    for k, (source, gain) in enumerate(images):
+        gain *= panels if k else 1.0
         d = path(source)
         i = (d - direct) / 343.0 * FS
         k = int(i)
         room[k] += gain * direct / d * (1 - (i - k))
         room[k + 1] += gain * direct / d * (i - k)
-    rng = np.random.default_rng(abs(hash((SIDES.index(side), *map(int, place)))) % 2**32)
+    rng = np.random.default_rng(abs(hash((SIDES.index(side), *(int(round(10 * v)) for v in place)))) % 2**32)
     t = np.arange(len(room)) / FS
-    room += 0.012 * rng.normal(size=len(room)) * 10.0 ** (-3.0 * t / 0.35) * (t > 0.004)
+    room += 0.012 * rng.normal(size=len(room)) * 10.0 ** (-3.0 * t / (0.2 + 0.15 * panels)) * (t > 0.004)
     return np.convolve(speaker, room)[: len(room)]
 
 
 class SimRig:
-    """Two simulated panel speakers in a simulated room. No sound."""
+    """Two simulated panel speakers in a simulated room. No sound.
+
+    `panels` is what absorbing panels leave of the reflections. The microphone is put `placing_cm` rms off
+    in each direction, differently for each `seed`: nobody puts it back exactly."""
 
     simulated = True
+
+    def __init__(self, panels: float = 1.0, placing_cm: float = 0.0, seed: int = 0):
+        self.panels, self.placing_cm, self.seed = panels, placing_cm, seed
+
+    def really_at(self, place) -> np.ndarray:
+        rng = np.random.default_rng([self.seed, *(int(v) + 1000 for v in place)])  # the same for both speakers
+        return np.asarray(place, dtype=np.float64) + rng.normal(0.0, 1.0, 3) * self.placing_cm
 
     def player(self, side: str, angle: int, place):
         from scipy.signal import fftconvolve
@@ -304,7 +348,7 @@ class SimRig:
         from .sim import panel_speaker, simulate_chain
 
         def play(x):
-            y = panel_speaker(x, FS) if place is None else 0.5 * fftconvolve(x, simulated_room(side, place))[: len(x) + FS // 2]
+            y = panel_speaker(x, FS) if place is None else 0.5 * fftconvolve(x, simulated_room(side, self.really_at(place), self.panels))[: len(x) + FS // 2]
             rec, _ = simulate_chain(y, FS, FS, ppm=60.0, channel=False, nonlinearity=0.0, noise_dbfs=-70.0 if place is None else -85.0)
             return rec, FS, {"source": "simulated room, +60.0 ppm", "channel": side}
 
@@ -546,7 +590,7 @@ def run_spot(session: Session, rig, k: int, say=lambda text: None, should_stop=l
         dec = decay_of_sweep(rep)
         level = 10.0 * np.log10(np.mean(np.abs(rep.h_room[(rep.f >= band[0]) & (rep.f <= band[1])]) ** 2))
         data[side] = {"capture": path.name, "curve": _curve(rep, band), "snr_db": rep.snr_db, "level_db": level,
-                      "t_f": dec.f, "t20": dec.t20}
+                      "t_f": dec.f, "t20": dec.t20, "early_db": early_level(rep.ir_full, rep.i0, rep.fs)}
     others = [o for o in session.spots() if o != key]
     for side in SIDES:
         mine = data[side]
@@ -624,6 +668,35 @@ def run_verify(session: Session, rig, say=lambda text: None, should_stop=lambda:
     return Outcome(lines, data)
 
 
+def run_walls(session: Session, say=lambda text: None, should_stop=lambda: False) -> Outcome:
+    """The surfaces behind the strongest reflections, from the sweeps at the seat."""
+    s, room, found = session.settings, session.room, {}
+    spots = session.spots()
+    places = np.array([session.places[int(k[5:]) - 1] for k in spots]) / 100.0
+    for side in SIDES:
+        irs = []
+        for k in spots:
+            say(f"{side} speaker, place {k[5:]} ...")
+            rep = load_sweep_capture(session.captures / session.data(k)[side]["capture"], band=s.band)
+            irs.append((rep.ir_full, rep.i0, rep.fs))
+        say(f"{side} speaker: looking for directions ...")
+        found[side] = find(irs, places, room.speaker(side))
+    surfaces, lines = merge(found), []
+    for v in surfaces:
+        levels = ", ".join(f"{r.level_db:.0f} dB from the {side.lower()} speaker" for side, r in v.sides.items())
+        lines.append((PASS if v.agreed else NOTE, f"{v.name[0].upper() + v.name[1:]}, {v.distance:.2f} m from the seat: {levels}"
+                      + ("" if v.agreed else ". Not confirmed: " + ("the two speakers put it at different distances" if len(v.sides) == 2 else "only one speaker shows it"))))
+    if not surfaces:
+        lines.append((WARN, "No surface stands out. Either the reflections are weak, or the microphone's places or the tape's figures are off by more than a few cm."))
+    else:
+        lines.append((NOTE, "Check the distances with the tape: where one is right, so is the reflection. The report shows where a panel would go."))
+    if room.speaker("Left").tall:
+        lines.append((NOTE, "The floor and the ceiling cannot be judged with speakers this tall."))
+    return Outcome(lines, {"surfaces": [{"name": v.name, "distance": v.distance, "agreed": v.agreed, "sides": {k: r.to_dict() for k, r in v.sides.items()}}
+                                        for v in surfaces],
+                           "all": {side: [r.to_dict() for r in rs] for side, rs in found.items()}, "room": asdict(room)})
+
+
 def run_step(session: Session, rig, key: str, say=lambda text: None, should_stop=lambda: False) -> Outcome:
     """Any step but setup, by its key."""
     why = session.why_not(key)
@@ -635,4 +708,6 @@ def run_step(session: Session, rig, key: str, say=lambda text: None, should_stop
         return run_close(session, rig, key[6:].title(), say, should_stop)
     if key.startswith("spot_"):
         return run_spot(session, rig, int(key[5:]), say, should_stop)
+    if key == "walls":
+        return run_walls(session, say, should_stop)
     return run_correct(session, say, should_stop) if key == "correct" else run_verify(session, rig, say, should_stop)

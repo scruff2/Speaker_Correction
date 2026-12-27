@@ -1,6 +1,7 @@
 """The guided session's window, worked as a user would. No sound: simulated, or with the step itself replaced."""
 import os
 
+import numpy as np
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -29,7 +30,7 @@ def finish(w):
 
 def test_a_simulated_session_goes_step_by_step(pair, tmp_path):
     win, w = pair
-    assert w.key == "setup" and not w.session.simulated and w.list.count() == 11
+    assert w.key == "setup" and not w.session.simulated and w.list.count() == 12
     w.begin(simulated=True)
     assert "no sound" in w.lbl_session.text() and "plays sound" not in w.btn_run.text()
     w.btn_next.click()
@@ -75,6 +76,47 @@ def test_results_are_shown_kept_and_taken_up_again(pair, tmp_path, monkeypatch):
     again = guided_ui.GuidedWindow(win)  # the next time the program is started
     assert again.session.folder == w.session.folder and again.session.usable("spot_1") and again.key == "clock"
     again.close()
+
+
+def test_two_simulated_sessions_are_compared(pair, monkeypatch):
+    _, w = pair
+    rng, n = np.random.default_rng(0), len(guided.log_grid())
+
+    def measured(session, rig, key, *a):
+        level = -5.0 if rig.panels == 1.0 else -11.0
+        return guided.Outcome([(guided.PASS, "")], {side: {"curve": [0.0] * n, "t_f": [1000.0], "t20": [0.4 + 0.01 * rng.normal()],
+                                                           "early_db": level + 0.2 * rng.normal()} for side in guided.SIDES})
+
+    monkeypatch.setattr(guided, "run_step", measured)
+    made = []
+    for name in ("20270105_100000", "20270106_100000"):
+        w.begin(simulated=True)
+        w.session.folder = w.session.captures = w.session.corrections = w.session.folder.with_name(name)
+        w.run_step()
+        assert not w.btn_compare.isEnabled()
+        for k in (1, 2, 3):
+            w.key = f"spot_{k}"
+            w.refresh()
+            w.btn_run.click()
+            finish(w)
+        made.append(w.session)
+    assert "panels" in w.lbl_session.text() and w.btn_compare.isEnabled()  # the second one has panels in it
+    assert [o.folder for o in w._others(made[1])] == [made[0].folder]
+    path = w.compare_with(made[0], show=False)
+    assert path.parent == made[1].folder and "weaker" in w.lbl_status.text()
+    assert w.compare_with(w.session, show=False) is None and "same one" in w.lbl_status.text()
+
+
+def test_new_tape_figures_make_the_reflections_out_of_date(pair):
+    _, w = pair
+    w.begin(simulated=True)
+    s = w.session
+    s.results["walls"] = {"status": guided.PASS, "lines": [], "data": {"room": guided.asdict(s.room)}}
+    w.key = "walls"
+    w.refresh()
+    assert w.room_box.isVisibleTo(w) and w.sp_room["forward"].value() == s.room.forward
+    w.sp_room["forward"].setValue(300.0)
+    assert s.room.forward == 300.0 and s.status("walls") == "old"
 
 
 def test_a_step_that_cannot_be_done_says_why(pair, monkeypatch):

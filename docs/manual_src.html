@@ -685,11 +685,12 @@
   <tr><td><code>speakercal\decay.py</code>, <code>decay_ui.py</code></td><td>How the sound dies away, and its window</td></tr>
   <tr><td><code>speakercal\distortion.py</code>, <code>distortion_ui.py</code></td><td>Distortion correction: the test, the model, its use on a signal, and the test's window</td></tr>
   <tr><td><code>speakercal\guided.py</code>, <code>guided_ui.py</code>, <code>report.py</code></td><td>The guided session: its steps and checks, its window, and its report</td></tr>
+  <tr><td><code>speakercal\reflections.py</code>, <code>room_map.py</code>, <code>panels.py</code></td><td>Where the reflections come from, the map of them, and two sessions compared</td></tr>
   <tr><td><code>speakercal\spl.py</code>, <code>mic_volume.py</code></td><td>Loudness in dB SPL, and the microphone's volume setting in Windows</td></tr>
   <tr><td><code>tests\</code></td><td>Automated tests against the simulator</td></tr>
   <tr><td><code>captures\</code></td><td>Saved runs, named <code>sync_</code>, <code>music_</code>, <code>sweep_</code> or <code>distortion_YYYYMMDD_HHMMSS.npz</code>.</td></tr>
   <tr><td><code>corrections\</code></td><td>Saved corrections, named <code>correction_YYYYMMDD_HHMMSS.npz</code>, and distortion models, named <code>distortion_YYYYMMDD_HHMMSS.npz</code></td></tr>
-  <tr><td><code>sessions\</code></td><td>Guided sessions, a folder each: <code>session.json</code> with every step's results, and <code>report.html</code></td></tr>
+  <tr><td><code>sessions\</code></td><td>Guided sessions, a folder each: <code>session.json</code> with every step's results, and <code>report.html</code>. Comparisons are <code>compared_with_....html</code></td></tr>
   <tr><td><code>rew\</code></td><td>Sweeps exported for REW, if any</td></tr>
   <tr><td><code>corrected\</code></td><td>Corrected copies of songs. The original files are never changed.</td></tr>
   <tr><td><code>docs\</code>, <code>tools\</code></td><td>Source of this manual and the scripts that rebuild it</td></tr>
@@ -1515,6 +1516,7 @@
   <tr><td>Seat, place 1 to 5</td><td>The microphone at five places around the listener's head, pointing at the ceiling. At each, a sweep from the left speaker and one from the right.</td><td>Level over the noise, clipping, whether the microphone was moved since the last place, whether the volume changed, and whether left and right really are two speakers.</td></tr>
   <tr><td>Corrections</td><td>No sound. The sweeps are <a href="#average">averaged</a> into one correction for each speaker and saved.</td><td>What the correction would do at a place it was not made from.</td></tr>
   <tr><td>Before and after</td><td>The microphone at a new place. Each speaker plain, then corrected.</td><td>The unevenness measured with and without the correction.</td></tr>
+  <tr><td>Reflections</td><td>No sound. The sweeps from the seat show which walls reflect most. See <a href="#reflections">below</a>.</td><td>Whether both speakers put a wall at the same distance.</td></tr>
 </table></div>
 <ul>
   <li><b>The volume goes up for the distortion test, and back down after it.</b> The test stops at &minus;20 dBFS while songs peak near 0, so at listening volume it moves the speaker less than music does. The steps say when to turn up and when to turn back. By how much is set in the Equipment step, 10 dB to begin with and 15 at most. 0 leaves the volume alone. In <a href="#correct-songs">Correct songs</a>, set <b>Volume against the test</b> to the same figure with a minus sign.</li>
@@ -1526,11 +1528,31 @@
   <li><b>The report</b> is one HTML file in the session's folder. It holds the before and after figures, the curves, the room's decay time, and what every step found. It can be written at any time and shows what there is so far.</li>
   <li><b>Try it simulated</b> goes through the same steps with simulated speakers in a simulated room. No sound is played, and what it makes is thrown away when the program closes.</li>
 </ul>
-<p class="note"><b>So far the session has been run on the simulated room only.</b> There, corrections made from three places brought the unevenness at a fourth from about 3 dB to a little over 1 dB rms, as predicted.</p>
+<p class="note"><b>So far the session has been run on the simulated room only.</b> There, corrections made from the places at the seat brought the unevenness at another from about 3 dB to a little over 1 dB rms, close to what was predicted.</p>
+
+<h3 id="reflections">Where the reflections come from</h3>
+<p>A reflection reaches each of the five places at a slightly different time after the direct sound. Those differences give the direction it comes from, and with the speaker's position known, the wall that made it and the spot on that wall where a panel would meet it. This is why the five places differ in height as well as sideways: put the microphone where the step says to within about 2 cm.</p>
+<figure><img src="images/guided_reflections.png" alt="The Reflections step with its map of the room"><figcaption>The Reflections step on the simulated room. Solid walls are confirmed by both speakers. Dashed ones, with a question mark, are not. Green marks where a panel 60 cm wide would act.</figcaption></figure>
+<ul>
+  <li><b>Six figures from a tape measure are needed</b>, to 2 or 3 cm: the seat to the line through the speakers, each speaker from the middle line, ear height, and the speakers' lower and upper ends. Nothing has to be measured again if one is corrected; press <b>Find the reflections again</b>.</li>
+  <li><b>Trust what is confirmed.</b> In 84 simulated rooms with 2 to 4 cm of placing error, all 124 walls that both speakers put at the same distance were real and within 25 cm. Of 131 seen from one speaker only, 107 were. Those rooms were bare boxes; a furnished one is harder.</li>
+  <li><b>A wall that is not listed may still reflect.</b> The method misses some, most often the side wall farther from the speaker. Check each distance with the tape: where it is right, so is the reflection.</li>
+  <li><b>Tall speakers, such as the LRS+, hide the floor and the ceiling.</b> Each reflection there is drawn out along the speaker's height and cannot be placed, so none is reported. In 14 simulated rooms with tall speakers that radiate to the back as well, the walls behind the speakers and behind the seat were confirmed in 12 each. A side wall was confirmed only once in all, though one speaker alone often showed it. Expect side walls to come out as not confirmed, and check them with the tape.</li>
+  <li><b>It looks at 1 to 8 kHz</b>, up to 20 ms after the direct sound. That is where panels work. It says nothing about bass.</li>
+</ul>
+
+<h3 id="compare-sessions">Did the panels help?</h3>
+<p>Do a session before the panels go up and another after; the distortion steps can be skipped. Then press <b>Compare with another ...</b>. The page that opens compares the reflections in the first 20 ms, the decay time in each octave, and the tone at the seat, place by place and speaker by speaker. The page is saved in the later session's folder.</p>
+<ul>
+  <li><b>Give or take</b> is how far off a change may be, worked out from how much the places disagree with each other. A change smaller than that is called no clear change. With nothing changed but the microphone's placing, 2 of 343 figures in simulated rooms were wrongly called clear; a fifth taken off the reflections was seen every time.</li>
+  <li><b>Bass figures are uncertain.</b> At 63 and 125 Hz the decay has to change by 20 to 40 % before it shows.</li>
+  <li><b>The volume does not matter</b>, but the speakers, the seat and the microphone's places must be the same both times. At least three places have to be in both sessions.</li>
+  <li><b>To try it without sound</b>, do two simulated sessions. The second has panels in its room.</li>
+</ul>
 
 <h2 id="limits">19. Current limits</h2>
 <ul>
-  <li><b>Distortion correction has been tested in simulation only</b> (see <a href="#distortion">section 17</a>), and so has the <a href="#guided">guided session</a>.</li>
+  <li><b>Distortion correction has been tested in simulation only</b> (see <a href="#distortion">section 17</a>), and so have the <a href="#guided">guided session</a>, the search for reflections and the comparison of sessions.</li>
   <li><b>The stream integrity test covers playback, in clock synchronization mode.</b> A music run has no such verdict; there, lost audio shows as an Explained figure far below 90%. Lost audio on the recording side has not been seen and is not tested for separately.</li>
   <li><b>Slow timing wander is followed in music runs only.</b> In clock synchronization mode it appears as a smooth curve in the marker timing residual; the piecewise display follows it there, but the linear fit and the Residual readout do not.</li>
   <li><b>Playback in exclusive mode is fed by polling with a 200 ms buffer.</b> The event-driven method lost audio on the Outlaw RR2160 Mk II's USB input without reporting an error.</li>
